@@ -11,20 +11,20 @@ echo   ChessMind - setup
 echo   -----------------
 echo.
 
-rem ---- 1) find a suitable Python (3.11+ with Tk; 3.13 is the version the project is tested on) ----
+rem ---- 1) find a suitable Python (3.11+; 3.13 is the version the project is tested on) ----
 set "PY="
 for %%V in (3.13 3.14 3.12 3.11) do (
   if not defined PY (
-    py -%%V -c "import tkinter" >nul 2>&1 && set "PY=py -%%V"
+    py -%%V -c "import sys" >nul 2>&1 && set "PY=py -%%V"
   )
 )
 if not defined PY (
-  python -c "import sys, tkinter; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1 && set "PY=python"
+  python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1 && set "PY=python"
 )
 if not defined PY (
-  echo [ERROR] Python 3.11 or newer with Tk was not found.
+  echo [ERROR] Python 3.11 or newer was not found.
   echo         Install Python 3.13 from https://www.python.org/downloads/
-  echo         ^(keep "tcl/tk and IDLE" ticked, and tick "Add python.exe to PATH"^) and run setup.bat again.
+  echo         ^(tick "Add python.exe to PATH"^) and run setup.bat again.
   goto :fail
 )
 echo Python: %PY%

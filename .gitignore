@@ -9,3 +9,7 @@ games/
 debug_*.png
 .pytest_cache/
 dataset/
+training/
+cache/
+.coach.port
+settings.json

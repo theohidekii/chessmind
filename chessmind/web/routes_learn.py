@@ -1,0 +1,23 @@
+"""Learn API: tracks, lessons and the opening library (static content, see chessmind/learn)."""
+from ..learn import content
+from .chessapi import ApiError
+
+
+def register(router):
+    @router.get("/api/learn/index")
+    def index(req):
+        return content.index()
+
+    @router.get(r"/api/learn/lesson/([a-z0-9-]+)")
+    def lesson(req):
+        data = content.lesson(req.match.group(1))
+        if data is None:
+            raise ApiError(404, "Lição não encontrada.")
+        return data
+
+    @router.get(r"/api/learn/opening/([a-z0-9-]+)")
+    def opening(req):
+        data = content.opening(req.match.group(1))
+        if data is None:
+            raise ApiError(404, "Abertura não encontrada.")
+        return data

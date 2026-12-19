@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="token" content="__TOKEN__">
+  <title>ChessMind</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%232447a6'/%3E%3Cpath d='M20 50c0-9 3-15 9-20-5 1-9-2-11-6l5-6 1-9 6 6c3-1 6-1 9 0 10 4 15 16 13 35z' fill='%23fbfcff'/%3E%3Crect x='17' y='50' width='34' height='7' rx='3' fill='%23f0b323'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/board.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/pages.css">
+</head>
+<body>
+  <a class="skip" href="#view">Ir para o conteúdo</a>
+  <header class="topbar">
+    <a class="brand" href="#/jogar" aria-label="ChessMind, início">
+      <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="14" fill="#2447a6"/><use href="#wn" x="6" y="2" width="88" height="88"/></svg>
+      <span class="wordmark">ChessMind</span>
+    </a>
+    <nav class="tabs" aria-label="Seções">
+      <a href="#/jogar" data-route="jogar">Jogar</a>
+      <a href="#/puzzles" data-route="puzzles">Puzzles</a>
+      <a href="#/aprender" data-route="aprender">Aprender</a>
+      <a href="#/partidas" data-route="partidas">Partidas</a>
+    </nav>
+    <div class="topbar-end">
+      <a class="enginepill" id="enginepill" href="#/jogar"><span class="dot"></span><span class="txt">Parado</span></a>
+      <a class="tabs-aux" href="#/ajustes" data-route="ajustes">Ajustes</a>
+    </div>
+  </header>
+  <main id="view" tabindex="-1"></main>
+  <div id="toasts" aria-live="polite"></div>
+  <dialog id="modal"></dialog>
+  <noscript>O ChessMind precisa de JavaScript para funcionar.</noscript>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

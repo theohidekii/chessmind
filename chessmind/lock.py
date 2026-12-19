@@ -35,3 +35,18 @@ def owner_pid():
         return int(_LOCK_PATH.read_text().strip())
     except Exception:
         return None
+
+
+_PORT_PATH = ROOT / ".coach.port"
+
+
+def write_port(port):
+    """Remembers the web UI port so a second launch can reopen the running window."""
+    _PORT_PATH.write_text(str(port))
+
+
+def read_port():
+    try:
+        return int(_PORT_PATH.read_text().strip())
+    except (OSError, ValueError):
+        return None

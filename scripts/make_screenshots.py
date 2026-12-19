@@ -1,9 +1,10 @@
-"""Renders the README screenshots (docs/images/*.png) from the real GUI with sample data.
+"""Renders the README screenshots (docs/images/*.png) from the real web UI with sample data.
 
     python scripts/make_screenshots.py
 
-Needs `mss` (see requirements-dev.txt). The windows are briefly shown on top of everything while
-they are captured. No real games or accounts are used: all data below is made up.
+Uses Playwright with the installed Chrome (headless). No real games, accounts or paths are used:
+the sample games, opponents and coach messages below are made up, and the Settings page (which
+shows local paths) is deliberately not captured.
 """
 import json
 import os
@@ -14,124 +15,118 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-os.environ["CHESSMIND_DEBUG"] = "1"                       # keep the GUI visible to screen capture
 os.environ.setdefault("CHESSMIND_LOG_DIR", tempfile.mkdtemp(prefix="chessmind-shots-"))
 
 import chess  # noqa: E402
-import cv2  # noqa: E402
-import mss  # noqa: E402
-import numpy as np  # noqa: E402
+import chess.pgn  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
 
-import gui  # noqa: E402
-from chessmind import stats, training  # noqa: E402
+from chessmind import puzzles, review  # noqa: E402
+from chessmind.pwsource import CHROME_PATHS  # noqa: E402
+from chessmind.web.controller import Controller  # noqa: E402
+from chessmind.web.routes import build_router  # noqa: E402
+from chessmind.web.server import WebApp  # noqa: E402
 
 OUT = ROOT / "docs" / "images"
-FEN_MID = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
-FEN_AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+SIZE = {"width": 1380, "height": 900}
+ITALIAN = "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Re1 a6 Bb3 Ba7 h3 h6 Nbd2 Re8".split()
+GRADES = {0: "best", 2: "best", 4: "best", 6: "excellent", 8: "good", 10: "best", 12: "excellent", 14: "good",
+          16: "inaccuracy", 18: "best"}
+BEST_INSTEAD = {16: "Nbd2"}
 
 
-def pump(app, n=10):
-    for _ in range(n):
-        app.root.update()
-        time.sleep(0.06)
+def write_sample_games(folder):
+    """Twelve made-up games (so the trend chart has something to show) plus one full replay."""
+    folder.mkdir(parents=True, exist_ok=True)
+    board, moves, replay = chess.Board(), [], chess.Board()
+    for i, san in enumerate(ITALIAN):
+        if i in GRADES:
+            fen = replay.fen()
+            best = BEST_INSTEAD.get(i, san)
+            moves.append(dict(number=f"{i // 2 + 1}.", san=san, best_san=best, ev_best=0.35, loss=0.0 if best == san else 0.12,
+                              ev_played=0.35 if best == san else 0.23, label=GRADES[i], fen_before=fen, line=[f"{i // 2 + 1}. {best} Re8"]))
+        replay.push_san(san)
+    game = chess.pgn.Game()
+    game.headers.update(Event="ChessMind", Date="2026.01.12", White="?", Black="Bot A")
+    node = game
+    for san in ITALIAN:
+        node = node.add_variation(board.parse_san(san))
+        board.push(node.move)
+    stamp = "20260112-201500"
+    worst = [m for m in moves if m["label"] == "inaccuracy"]
+    (folder / f"{stamp}.pgn").write_text(str(game), encoding="utf-8")
+    summary = dict(moves=len(moves), accuracy=96.4, counts=dict(best=5, excellent=2, good=2, inaccuracy=1, mistake=0, blunder=0),
+                   worst=worst, opening="Italian Game", result="1-0", outcome="win",
+                   opponent={"name": "Bot A", "rating": 1600}, user_color="white")
+    (folder / f"{stamp}.json").write_text(json.dumps(dict(date=stamp, summary=summary, moves=moves)), encoding="utf-8")
+    accs = [88, 91, 84, 93, 90, 95, 92, 97, 94, 96, 93]
+    names = [("Bot B", 1200), ("Bot A", 1600), ("Bot C", 1900)]
+    for i, acc in enumerate(accs):
+        s = dict(moves=24, accuracy=acc, counts={}, worst=[], opening=["Sicilian Defense", "Queen's Gambit", "Caro-Kann Defense"][i % 3],
+                 outcome="win" if i % 4 else "loss", opponent={"name": names[i % 3][0], "rating": names[i % 3][1]}, user_color="white")
+        date = f"202601{i + 1:02d}-18{i:02d}00"
+        (folder / f"{date}.json").write_text(json.dumps(dict(date=date, summary=s, moves=[])), encoding="utf-8")
 
 
-def shot(app, win, name, x=20, y=10):
-    win.geometry(f"+{x}+{y}")
-    win.attributes("-topmost", True)
-    pump(app)
-    X, Y, W, H = win.winfo_rootx(), win.winfo_rooty(), win.winfo_width(), win.winfo_height()
-    with mss.MSS() as s:
-        img = np.array(s.grab({"left": X, "top": Y, "width": W, "height": H}))
-    OUT.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(OUT / name), img)
-    print(f"{name}: {W}x{H}")
-
-
-def sample_games(directory):
-    def mv(number, san, best, label, loss, fen, ev_best=0.8):
-        return dict(number=number, san=san, best_san=best, ev_best=ev_best, ev_played=0.0, loss=loss,
-                    label=label, fen_before=fen, line=[f"{number} {best} e5 Nf3"])
-
-    def game(date, acc, outcome, opp, opening, moves, counts):
-        return dict(date=date, summary=dict(moves=24, accuracy=acc, opening=opening, result=None,
-                                            outcome=outcome, opponent=opp, counts=counts), moves=moves)
-
-    rows = [
-        (72, "loss", {"name": "Bot A", "rating": 2200}, "Ruy Lopez, Berlin Defense"),
-        (81, "win", {"name": "Bot B", "rating": 1500}, "Sicilian Defense"),
-        (65, "loss", {"name": "Bot A", "rating": 2200}, "Ruy Lopez, Berlin Defense"),
-        (88, "win", {"name": "Bot B", "rating": 1500}, "Italian Game"),
-        (91, "win", {"name": "Bot C", "rating": 1800}, "Queen's Gambit Declined"),
-        (84, "win", {"name": "Bot A", "rating": 2200}, "Italian Game"),
-    ]
-    for i, (acc, outcome, opp, opening) in enumerate(rows):
-        moves = []
-        if i == 0:
-            moves = [mv("3.", "Bb5", "Bc4", "mistake", 14.0, FEN_MID),
-                     mv("12.", "h3", "Rfe1", "inaccuracy", 6.0, chess.STARTING_FEN, 0.5)]
-        elif i == 1:
-            moves = [mv("1...", "f6", "e5", "blunder", 25.0, FEN_AFTER_E4)]
-        counts = dict(best=14, excellent=5, good=3, inaccuracy=1, mistake=int(i == 0), blunder=int(i == 1))
-        date = f"2026100{i + 1}-1{i}0000"
-        (directory / f"{date}.json").write_text(
-            json.dumps(game(date, acc, outcome, opp, opening, moves, counts)), encoding="utf-8")
+def coach_messages(ctrl):
+    fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
+    ctrl.state["running"] = True
+    ctrl.q.put(("orient", True))
+    ctrl.q.put(("status", "Sua vez."))
+    ctrl.q.put(("sugg", fen, [("h5f7", "Qxf7#", "#1"), ("c4f7", "Bxf7+", "+3.10"), ("h5f3", "Qf3", "+0.40")]))
+    ctrl.q.put(("line", "4. Qxf7#  (livro de aberturas)"))
+    ctrl.q.put(("lastmove", "3.", "Bc4", "excellent", 0.4, "Bc4"))
+    ctrl.q.put(("strength", 2400, "Bot A"))
+    ctrl.q.put(("alive", time.time()))
 
 
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="chessmind-shots-"))
     games = tmp / "games"
-    games.mkdir()
-    sample_games(games)
-    training.GAMES_DIR = stats.GAMES_DIR = games
-    training.PROGRESS_PATH = tmp / "progress.json"
+    write_sample_games(games)
+    review.GAMES_DIR = games
+    progress = puzzles.Progress(tmp / "puzzles.json")
+    bank = puzzles.PuzzleBank(progress=progress)
+    for i, pid in enumerate(list(bank.puzzles)[:8]):
+        progress.record(pid, True, now=time.time() - 60 * i)
+    ctrl = Controller(settings_path=tmp / "settings.json", puzzle_bank=bank)
+    app = WebApp(ctrl, build_router(), keep_alive=True)
+    app.start(0)
+    chrome = next(p for p in CHROME_PATHS if p and os.path.exists(p))
+    OUT.mkdir(parents=True, exist_ok=True)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=chrome, headless=True)
+            page = browser.new_page(viewport=SIZE, device_scale_factor=1)
 
-    app = gui.App()
-    app.root.geometry("+20+10")
+            def shot(name, hash_, ready, settle=1.0, after=None):
+                page.goto(f"{app.url()}#/{hash_}")
+                page.reload()
+                page.wait_for_selector(ready, timeout=10000)
+                if after:
+                    after()
+                time.sleep(settle)
+                page.screenshot(path=str(OUT / name))
+                print("saved", name)
 
-    # 1) main window, mid-game, autopilot with adaptive strength
-    app.board = chess.Board(FEN_MID)
-    app.set_sugg([("f1b5", "Bb5", "+0.42"), ("f1c4", "Bc4", "+0.35"), ("d2d4", "d4", "+0.28")])
-    app.line_lbl.configure(text="3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7  (forca limitada: 2400)")
-    app.last_lbl.configure(text="Seu lance 2. Nf3: Excelente", fg=gui.GREEN)
-    app.set_state("live", "Sua vez.")
-    app.cal_label.configure(text="✓ Calibrado · voce joga de brancas", fg=gui.GREEN)
-    app.autoplay.set(True)
-    app.chk_adaptive.configure(text="Forca adaptativa: 2400 (Bot A)")
-    app.review_data = json.loads(next(games.glob("*.json")).read_text(encoding="utf-8"))
-    app.btn_review.state(["!disabled"])
-    app.sync_settings()
-    shot(app, app.root, "main.png")
+            coach_messages(ctrl)
+            shot("main.png", "jogar", ".moves li", settle=1.6)
+            shot("puzzles.png", "puzzles", "[data-state=ready]", settle=1.2)
+            shot("learn.png", "aprender", ".trackrow", settle=1.2)
 
-    # 2) post-game review
-    rw = gui.ReviewWindow(app, app.review_data)
-    shot(app, rw, "review.png", x=820)
-    rw.destroy()
+            def to_move_eight():
+                for _ in range(8):
+                    page.keyboard.press("ArrowRight")
+                    time.sleep(0.12)
+            shot("opening.png", "aprender/abertura/italiana", ".moveline .mv", settle=1.0, after=to_move_eight)
+            shot("games.png", "partidas", ".gamerow", settle=1.0)
 
-    # 3) trainer, after a wrong answer (arrow: best move green, played move red)
-    tw = gui.TrainerWindow(app)
-    ex = tw.ex
-    best = chess.Board(ex.fen).parse_san(ex.best_san)
-    wrong = chess.Move.from_uci("a7a6" if not ex.white_to_move else "a2a3")
-    tw._answered = True
-    tw._finish("wrong", -0.7, move=wrong)
-    shot(app, tw, "trainer.png", x=60)
-    tw.close()
-
-    # 4) statistics
-    sw = gui.StatsWindow(app)
-    shot(app, sw, "stats.png", x=300)
-    sw.destroy()
-
-    # 5) installation check, in a "fresh machine" scenario (no Stockfish, no optional data)
-    from chessmind import book, config, installer
-    config.find_stockfish = lambda: (_ for _ in ()).throw(FileNotFoundError())
-    book.ECO_BOOK = tmp / "no-book.bin"
-    installer.SYZYGY_DIR = tmp / "no-tablebases"
-    os.environ.pop("ANTHROPIC_API_KEY", None)
-    setup = gui.SetupWindow(app)
-    shot(app, setup, "setup.png", x=400)
-    app.root.destroy()
+            def to_critical():
+                page.locator(".sheet .tools button").first.click()
+            shot("review.png", "partidas/20260112-201500", ".moveline .mv", settle=1.0, after=to_critical)
+            browser.close()
+    finally:
+        app.stop()
 
 
 if __name__ == "__main__":

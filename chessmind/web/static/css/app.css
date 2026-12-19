@@ -1,0 +1,105 @@
+/* Shell: top bar and page frame */
+.topbar {
+  display: flex; align-items: center; gap: 36px; padding: 0 44px; height: 64px;
+  background: var(--paper); border-bottom: 1px solid var(--hair); position: sticky; top: 0; z-index: 20;
+}
+.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); }
+.brand .mark { width: 34px; height: 34px; display: block; }
+.wordmark { font-weight: 700; font-size: 23px; font-stretch: 75%; letter-spacing: .01em; }
+.tabs { display: flex; gap: 6px; height: 100%; }
+.tabs a, .tabs-aux {
+  display: flex; align-items: center; padding: 0 14px; height: 100%; text-decoration: none; color: var(--ink-2);
+  font-weight: 600; font-size: 17px; font-stretch: 88%; position: relative; transition: color .15s;
+}
+.tabs a:hover, .tabs-aux:hover { color: var(--ink); }
+.tabs a[aria-current="page"], .tabs-aux[aria-current="page"] { color: var(--ink); }
+.tabs a[aria-current="page"]::after, .tabs-aux[aria-current="page"]::after {
+  content: ""; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 4px; background: var(--gold); border-radius: 2px 2px 0 0;
+}
+.topbar-end { margin-left: auto; display: flex; align-items: center; gap: 8px; height: 100%; }
+.enginepill {
+  display: inline-flex; align-items: center; gap: 9px; padding: 6px 12px; border-radius: 3px; text-decoration: none;
+  color: var(--ink-2); font-weight: 600; font-size: var(--t-1); background: var(--veil);
+}
+.enginepill .dot { width: 9px; height: 9px; border-radius: 2px; background: var(--ink-3); }
+.enginepill[data-kind="live"] .dot { background: var(--mata); box-shadow: 0 0 0 3px var(--mata-wash); }
+.enginepill[data-kind="wait"] .dot { background: var(--cobalt); animation: blink 1.2s ease-in-out infinite; }
+.enginepill[data-kind="warn"] .dot { background: var(--gold); }
+.enginepill[data-kind="error"] .dot { background: var(--urucum); }
+@keyframes blink { 50% { opacity: .35; } }
+
+#view { padding: 28px 44px 56px; outline: none; max-width: 1560px; margin: 0 auto; }
+.page-head { display: flex; align-items: baseline; gap: 18px; margin-bottom: 22px; }
+.page-head p { margin: 0; color: var(--ink-2); }
+
+/* the board column used by Jogar, Puzzles, lessons and replays */
+.split { display: grid; grid-template-columns: auto minmax(380px, 470px); gap: 48px; align-items: start; justify-content: center; }
+.stage { display: grid; grid-template-columns: 34px var(--board); gap: 14px; }
+.stage.noeval { grid-template-columns: var(--board); }
+:root { --board: min(calc(100vh - 200px), 760px, calc(100vw - 640px)); }
+.stage .evalhost { height: var(--board); }
+.sheet { background: var(--paper); border: 1px solid var(--hair); border-radius: 6px; }
+.sheet > section { padding: 20px 24px; }
+.sheet > section + section { border-top: 1px solid var(--hair-2); }
+.sheet h3, .sheet h4 { margin-bottom: 10px; }
+
+/* Jogar */
+.statusline { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; min-height: 46px; }
+.statusline .big { font: 600 var(--t3)/1 var(--ui); font-stretch: 78%; }
+.statusline .sub { color: var(--ink-2); font-size: var(--t0); }
+.statusline .sq { width: 14px; height: 14px; border-radius: 3px; background: var(--ink-3); flex: none; }
+.statusline[data-kind="live"] .sq { background: var(--mata); box-shadow: 0 0 0 4px var(--mata-wash); }
+.statusline[data-kind="wait"] .sq { background: var(--cobalt); animation: blink 1.2s ease-in-out infinite; }
+.statusline[data-kind="warn"] .sq { background: var(--gold); }
+.statusline[data-kind="error"] .sq { background: var(--urucum); }
+
+.moves { list-style: none; margin: 0; padding: 0; }
+.moves li { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--hair-2); }
+.moves li:last-child { border-bottom: 0; }
+.moves .rank { width: 30px; height: 30px; border-radius: 4px; display: grid; place-items: center; font-weight: 700; color: var(--ink); }
+.moves li:nth-child(1) .rank { background: var(--gold); }
+.moves li:nth-child(2) .rank { background: #a9c0f4; }
+.moves li:nth-child(3) .rank { background: var(--veil); }
+.moves .san { font: 600 29px/1 var(--ui); font-stretch: 80%; letter-spacing: .01em; }
+.moves .ev { font: 600 19px var(--ui); }
+.moves .ev.pos { color: var(--mata); }
+.moves .ev.neg { color: var(--urucum); }
+.moves .empty { grid-column: 1 / -1; color: var(--ink-3); }
+.lineread { color: var(--ink-2); margin-top: 12px; font-size: var(--t0); }
+.lineread .tag { display: inline-block; margin-left: 8px; }
+.grade { margin-top: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+.steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.steps li { display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: center; }
+.steps .n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--veil); color: var(--ink-2); }
+.steps li.done .n { background: var(--mata); color: #fff; }
+.steps small { display: block; color: var(--ink-3); }
+
+.optgrid { display: grid; gap: 2px; }
+.optrow { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 0; }
+.optrow label { color: var(--ink); }
+.tools { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.logbox { font: 12.5px/1.5 var(--ui); color: var(--ink-2); background: var(--porcelain); padding: 10px 12px; border-radius: 4px; max-height: 160px; overflow: auto; white-space: pre-wrap; }
+details > summary { cursor: pointer; font-weight: 600; color: var(--ink-2); padding: 4px 0; }
+details[open] > summary { margin-bottom: 8px; }
+
+@media (max-width: 1180px) {
+  .split { grid-template-columns: 1fr; justify-items: center; }
+  :root { --board: min(calc(100vw - 120px), 640px); }
+  #view { padding: 20px 20px 40px; }
+  .topbar { padding: 0 20px; gap: 14px; }
+  .tabs a { padding: 0 8px; font-size: 15px; }
+}
+
+@media (max-width: 640px) {
+  .wordmark, .enginepill { display: none; }                 /* the Jogar page shows the status itself */
+  .topbar { padding: 0 10px; gap: 4px; overflow-x: auto; }
+  .tabs { gap: 0; }
+  .tabs a, .tabs-aux { padding: 0 6px; font-size: 13.5px; }
+  #view { padding: 14px 12px 32px; }
+  :root { --board: min(calc(100vw - 88px), 640px); }
+  .stage { grid-template-columns: 26px var(--board); gap: 8px; }
+  .stage.noeval { grid-template-columns: var(--board); }
+  .sheet > section { padding: 16px; }
+  .statrow.wide { grid-template-columns: repeat(2, 1fr); }
+}
