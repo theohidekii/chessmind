@@ -164,3 +164,80 @@ def difficulty(board, solution, themes):
     if "mateIn1" in themes:
         level = 1
     return max(1, min(5, level))
+
+
+# ---------- explanations (plain pt-BR sentences built from the position, no engine needed) ----------
+PIECE_PT = {chess.PAWN: "o peão", chess.KNIGHT: "o cavalo", chess.BISHOP: "o bispo", chess.ROOK: "a torre",
+            chess.QUEEN: "a dama", chess.KING: "o rei"}
+PIECE_NOUN = {chess.PAWN: "um peão", chess.KNIGHT: "um cavalo", chess.BISHOP: "um bispo", chess.ROOK: "uma torre",
+              chess.QUEEN: "a dama", chess.KING: "o rei"}
+THEME_IDEA = {
+    "mateIn1": "O rei não tem como escapar: procure xeques que cobrem todas as casas ao redor dele.",
+    "mateIn2": "Um lance forçado primeiro (geralmente um xeque), depois o mate. Calcule as respostas possíveis do adversário.",
+    "mateIn3": "Uma sequência de xeques que não deixa o adversário respirar até o mate.",
+    "backRankMate": "O rei preso atrás dos próprios peões não tem janela: uma torre ou dama na última fileira dá mate.",
+    "smotheredMate": "O rei está cercado pelas próprias peças e um cavalo dá o golpe final.",
+    "fork": "Garfo: uma peça ataca duas ao mesmo tempo e o adversário só consegue salvar uma.",
+    "pin": "Cravada: a peça não pode se mover sem expor outra mais valiosa atrás dela.",
+    "discoveredCheck": "Ao mover uma peça, outra dá xeque. O adversário precisa responder ao xeque e perde o resto.",
+    "hangingPiece": "Antes de calcular, procure peças sem defesa: capturar de graça é sempre o melhor começo.",
+    "sacrifice": "Entregar material de propósito para abrir o rei ou ganhar mais em seguida.",
+    "promotion": "O peão chega à última fileira e vira dama: a vantagem passa a ser decisiva.",
+    "endgame": "No final, cada tempo conta: o rei também é uma peça ativa.",
+    "material": "O lance ganha material que o adversário não consegue recuperar.",
+}
+
+
+def _undefended(board, sq, color):
+    return not board.attackers(color, sq)
+
+
+def explain_move(board, move):
+    """One sentence about why `move` works (board is before the move). Does not push the move."""
+    piece = board.piece_at(move.from_square)
+    san = board.san(move)
+    mover = board.turn
+    victim = board.piece_at(move.to_square)
+    if board.is_en_passant(move):
+        victim = chess.Piece(chess.PAWN, not mover)
+    after = board.copy()
+    after.push(move)
+    who = PIECE_PT[piece.piece_type].capitalize()
+    if after.is_checkmate():
+        return f"{san}: xeque-mate. {who} dá o xeque e o rei não tem para onde ir nem como se defender."
+    parts = []
+    if move.promotion:
+        parts.append(f"o peão promove para {PIECE_NOUN[move.promotion]}")
+    if victim:
+        free = _undefended(after, move.to_square, not mover)
+        parts.append(f"captura {PIECE_NOUN[victim.piece_type]}" + (" que estava sem defesa" if free else
+                     (" e a troca fica a seu favor" if VALUES[victim.piece_type] > VALUES[piece.piece_type] else "")))
+    if after.is_check():
+        discovered = after.checkers() and move.to_square not in after.checkers()
+        parts.append("dá xeque descoberto, liberando o ataque de outra peça" if discovered else "dá xeque, obrigando o adversário a responder")
+    else:
+        targets = [s for s in after.attacks(move.to_square)
+                   if (t := after.piece_at(s)) and t.color != mover and t.piece_type not in (chess.KING, chess.PAWN)
+                   and (VALUES[t.piece_type] > VALUES[piece.piece_type] or _undefended(after, s, not mover))]
+        if len(targets) >= 2:
+            names = " e ".join(PIECE_NOUN[after.piece_at(s).piece_type] for s in targets[:2])
+            parts.append(f"ataca duas peças ao mesmo tempo ({names}): é um garfo")
+    if not parts:
+        parts.append("prepara a ameaça decisiva e melhora a posição")
+    return f"{san}: {who} " + ", ".join(parts) + "." if not parts[0].startswith("o peão") else f"{san}: " + ", ".join(parts) + "."
+
+
+def explain_solution(fen, solution, themes):
+    """[{'san', 'text', 'solver'}] for the whole solution plus the theme idea."""
+    board = chess.Board(fen)
+    steps = []
+    for i, uci in enumerate(solution):
+        move = chess.Move.from_uci(uci)
+        if i % 2 == 0:
+            steps.append({"san": board.san(move), "solver": True, "text": explain_move(board, move)})
+        else:
+            steps.append({"san": board.san(move), "solver": False,
+                          "text": f"{board.san(move)}: a resposta do adversário (forçada ou a melhor que ele tem)."})
+        board.push(move)
+    idea = next((THEME_IDEA[t] for t in themes if t in THEME_IDEA), THEME_IDEA["material"])
+    return {"steps": steps, "idea": idea}

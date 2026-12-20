@@ -2,6 +2,7 @@
 // arrows and square marks. It has no chess rules: legal moves come from the server.
 import { pieceSprite } from './pieces.js';
 import { api } from './api.js';
+import { BADGES } from './format.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const FILES = 'abcdefgh';
@@ -92,6 +93,7 @@ export class Board {
     this.gLegal = el('g', { 'pointer-events': 'none' }, svg);
     this.gPieces = el('g', {}, svg);
     this.gArrows = el('g', { 'pointer-events': 'none' }, svg);
+    this.gBadge = el('g', { 'pointer-events': 'none' }, svg);
     this._drawSquares();
     this._introDone = true;
     if (this.opts.interactive) this._bindInput();
@@ -153,6 +155,7 @@ export class Board {
   }
 
   setPosition(fen, { animate = true, moves = [] } = {}) {
+    this.clearBadge();
     const { map, turn } = parseFen(fen);
     this.fen = fen;
     this.turn = turn;
@@ -216,6 +219,74 @@ export class Board {
 
   lock(on) { this.busy = on; }
 
+  /** The grade mark (brilliant, blunder...) on the corner of the square the piece landed on. */
+  showBadge(sq, label, { celebrate = false } = {}) {
+    this.clearBadge();
+    const info = BADGES[label];
+    if (!info || !sq) return;
+    const [x, y] = this._xy(sq);
+    const cx = x + 82, cy = y + 18;
+    const g = el('g', { class: 'badge', transform: `translate(${cx} ${cy})` }, this.gBadge);
+    const pop = el('g', { class: 'badge-pop' }, g);
+    if (info.big) {
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        el('line', { x1: Math.cos(a) * 30, y1: Math.sin(a) * 30, x2: Math.cos(a) * 46, y2: Math.sin(a) * 46, class: 'burst', style: `stroke:${info.color}; animation-delay:${0.22 + i * 0.015}s` }, g);
+      }
+      el('circle', { r: 26, class: 'badge-ring', style: `stroke:${info.color}` }, g);
+    }
+    el('circle', { r: 25, fill: info.color, stroke: '#fff', 'stroke-width': 4 }, pop);
+    const t = el('text', { y: 10, 'text-anchor': 'middle', class: 'badge-glyph' }, pop);
+    t.textContent = info.glyph;
+    if (celebrate && info.big) this._callout(label, info);
+  }
+
+  /** Checkmate: the losing king topples with a red pulse, the winner's pieces hop in a wave, a callout names it. */
+  checkmate(winner) {
+    const loser = winner === 'w' ? 'b' : 'w';
+    const king = this.pieces.find((p) => p.pc === loser + 'k');
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this._callout('mate', { color: '#b8892b', say: 'Xeque-mate!' });
+    if (!king || calm) return;
+    const [x, y] = this._xy(king.sq);
+    const ring = el('circle', { cx: x + 50, cy: y + 50, r: 46, class: 'mate-ring' }, this.gBadge);
+    ring.animate([{ opacity: .9, transform: 'scale(.4)' }, { opacity: 0, transform: 'scale(3)' }],
+      { duration: 1100, iterations: 2, easing: 'ease-out' });
+    king.el.parentNode.append(king.el);
+    this._toppled = king.el;
+    const at = (el, dx, dy, extra = '') => `translate(${el._at[0] + dx}px, ${el._at[1] + dy}px) ${extra}`;
+    const k = king.el;
+    k.animate([{ transform: at(k, 0, 0) }, { transform: at(k, 0, -6, 'rotate(-12deg)'), offset: .2 },
+      { transform: at(k, 0, -6, 'rotate(-12deg)'), offset: .35 }, { transform: at(k, 14, 22, 'rotate(84deg)') }],
+      { duration: 900, delay: 250, easing: 'cubic-bezier(.5,0,.9,.6)', fill: 'forwards' });
+    this.pieces.filter((p) => p.pc[0] === winner).forEach((p, i) => p.el.animate(
+      [{ transform: at(p.el, 0, 0) }, { transform: at(p.el, 0, -14, 'scale(1.08)') }, { transform: at(p.el, 0, 0) }],
+      { duration: 520, delay: 700 + i * 70, easing: 'ease-in-out' }));
+  }
+
+  clearBadge() {
+    this._toppled?.getAnimations().forEach((a) => a.cancel());
+    this._toppled = null;
+    this.gBadge.textContent = '';
+    this.host.querySelector('.callout')?.remove();
+  }
+
+  _callout(label, info) {
+    this.host.querySelector('.callout')?.remove();
+    const c = document.createElement('div');
+    c.className = 'callout';
+    c.style.setProperty('--c', info.color);
+    c.textContent = info.say;
+    this.host.append(c);
+    setTimeout(() => c.remove(), 2200);
+    if (label === 'blunder' || label === 'mistake') {
+      this.host.classList.remove('shake');
+      void this.host.offsetWidth;
+      this.host.classList.add('shake');
+      setTimeout(() => this.host.classList.remove('shake'), 500);
+    }
+  }
+
   destroy() {
     window.removeEventListener('pointermove', this._onMove);
     window.removeEventListener('pointerup', this._onUp);
@@ -225,7 +296,22 @@ export class Board {
   // ---------- pieces ----------
   _place(node, sq) {
     const [x, y] = this._xy(sq);
+    node._at = [x, y];
     node.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  /** Glides a piece from one point to another: the time grows with the distance, the piece lifts a little
+   *  and is drawn above the others, so it never slides underneath a neighbour. */
+  _glide(node, from, to) {
+    const dist = Math.hypot(to[0] - from[0], to[1] - from[1]) / 100;
+    if (!dist || !node.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    node.parentNode?.appendChild(node);
+    node.style.transition = 'none';
+    const at = (p, k) => `translate(${p[0]}px, ${p[1]}px) scale(${k})`;
+    const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+    const a = node.animate([{ transform: at(from, 1) }, { transform: at(mid, 1.12), offset: 0.5 }, { transform: at(to, 1) }],
+      { duration: Math.min(560, 200 + dist * 60), easing: 'cubic-bezier(.32,.72,.24,1)' });
+    a.onfinish = a.oncancel = () => { node.style.transition = ''; };
   }
 
   _add(sq, pc, animate) {
@@ -243,12 +329,14 @@ export class Board {
       p.el.firstChild.setAttribute('href', '#' + pc);
       p.el.dataset.pc = pc;
     }
+    const from = p.el._at;
     p.sq = sq;
     p.el.dataset.sq = sq;
     p.keep = true;
     if (!animate) p.el.style.transition = 'none';
     this._place(p.el, sq);
     if (!animate) requestAnimationFrame(() => (p.el.style.transition = ''));
+    else if (from) this._glide(p.el, from, p.el._at);
   }
 
   _remove(p, animate) {
@@ -372,11 +460,13 @@ export class Board {
       return;
     }
     if (!this._canMove(piece)) return;
-    if (this.sel === sq) { this._clearLegalDots(); this.sel = null; }
-    else await this._select(sq);
+    // the drag state is set BEFORE any await: a quick click's pointerup can arrive while the legal moves load,
+    // and a late-set drag would be picked up by the next click and play the same move twice
     this.drag = { piece, startX: ev.clientX, startY: ev.clientY, moved: false, sq };
     piece.el.classList.add('dragging');
     this.svg.setPointerCapture?.(ev.pointerId);
+    if (this.sel === sq) { this._clearLegalDots(); this.sel = null; }
+    else await this._select(sq);
   }
 
   _dragMove(ev) {
@@ -398,7 +488,6 @@ export class Board {
     const to = this._squareAt(ev);
     const data = await this._loadLegal();
     if (to && to !== d.sq && (data.moves[d.sq] || []).includes(to)) {
-      d.piece.el.style.transform = '';
       this._place(d.piece.el, to);
       return this._try(d.sq, to, true);
     }
@@ -454,4 +543,15 @@ export class Board {
       box.querySelector('button').focus();
     });
   }
+}
+
+/** A small read-only board in a fixed pixel size (cards and covers). */
+export function miniBoard(fen, size, flip = false) {
+  const host = document.createElement('div');
+  host.className = 'mini';
+  host.style.setProperty('--mini', size + 'px');
+  const b = new Board(host, { coords: false, interactive: false, flipped: flip });
+  b.setPosition(fen, { animate: false });
+  host.board = b;
+  return host;
 }

@@ -47,3 +47,26 @@ export function segmented({ options, value, onChange, label }) {
   node.set = (v) => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(options[i].value === v)));
   return node;
 }
+
+// A piece drawn from the sprite (used as a tile icon).
+export const icon = (pc, cls = '') => {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  n.setAttribute('viewBox', '0 0 100 100'); n.setAttribute('class', 'pcicon ' + cls); n.setAttribute('aria-hidden', 'true');
+  n.innerHTML = `<use href="#${pc}"/>`;
+  return n;
+};
+
+
+/** A row of big, mutually exclusive choices (radio semantics, keyboard friendly). */
+export function tiles({ label, value, options, onChange, cls = '' }) {
+  const node = h('div', { class: 'tiles ' + cls, role: 'radiogroup', 'aria-label': label });
+  const buttons = options.map((o) => {
+    const b = h('button', { type: 'button', class: 'tile', role: 'radio', 'aria-checked': String(o.value === value) },
+      o.icon || null, h('b', {}, o.label), o.note ? h('small', {}, o.note) : null);
+    b.addEventListener('click', () => onChange(o.value));
+    return b;
+  });
+  append(node, buttons);
+  node.set = (v) => buttons.forEach((b, i) => b.setAttribute('aria-checked', String(options[i].value === v)));
+  return node;
+}

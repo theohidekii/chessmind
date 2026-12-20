@@ -4,7 +4,7 @@ import chess
 import pytest
 
 from chessmind import config
-from chessmind.engine import SYZYGY_DIR, Coach, position_key
+from chessmind.bot.engine import SYZYGY_DIR, Coach, position_key
 
 try:
     config.find_stockfish()

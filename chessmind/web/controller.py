@@ -14,14 +14,17 @@ from collections import deque
 
 import chess
 
-from .. import config, explain, installer, log, puzzles, pwsource, setup_check, strength
-from ..runner import DEFAULT_SETTINGS, PRESETS, Runner
+from ..analysis import analyze, chesscom, review, stats
+from .. import config, installer, log, setup_check
+from ..study import explain, puzzles
+from ..bot import pwsource, strength
+from ..bot.runner import DEFAULT_SETTINGS, PRESETS, Runner
 from .chessapi import ApiError, PracticeEngine
 
 L = log.get("web")
 SETTINGS_PATH = config.ROOT / "settings.json"
 BOOL_KEYS = ("show_arrows", "ponder", "humanize", "collect", "book", "adaptive", "autoplay", "next_game")
-SAVED_KEYS = ("show_arrows", "ponder", "humanize", "collect", "book", "adaptive", "plies", "delay")
+SAVED_KEYS = ("show_arrows", "ponder", "humanize", "collect", "book", "adaptive", "plies", "delay", "chesscom_user")
 PRESET_NAMES = list(PRESETS)
 
 
@@ -38,7 +41,8 @@ class Controller:
         self.settings_path = settings_path or SETTINGS_PATH
         self._puzzles = puzzle_bank
         self.q = queue.Queue()
-        self.settings = dict(DEFAULT_SETTINGS)
+        self.settings = dict(DEFAULT_SETTINGS, chesscom_user="")
+        self._cc_rows = {}
         self.preset, self.lines = PRESET_NAMES[0], 3
         self._load_settings()
         self.runner = None
@@ -51,7 +55,7 @@ class Controller:
             "running": False, "status": {"text": "Parado", "kind": "idle"},
             "fen": chess.STARTING_FEN, "white_bottom": True, "sugg": [], "line": "", "line_tag": "",
             "last_move": None, "strength": None, "last_game": None,
-            "busy": {"calibrating": False, "chrome": False, "installing": None},
+            "busy": {"calibrating": False, "chrome": False, "installing": None, "importing": None},
         }
         self._closed = threading.Event()
         threading.Thread(target=self._pump, daemon=True, name="controller-pump").start()
@@ -113,6 +117,11 @@ class Controller:
                 self.settings[key] = bool(value)
             elif key == "plies":
                 self.settings[key] = max(2, min(12, int(value)))
+            elif key == "chesscom_user":
+                try:
+                    self.settings[key] = chesscom.check_user(value) if value else ""
+                except chesscom.ChessComError as e:
+                    raise ApiError(400, str(e))
             elif key == "delay":
                 self.settings[key] = max(0.3, min(8.0, float(value)))
             else:
@@ -212,9 +221,9 @@ class Controller:
         elif kind == "orient":
             st["white_bottom"] = bool(msg[1])
         elif kind == "lastmove":
-            _, number, san, label, loss, best = msg
+            _, number, san, label, loss, best, *rest = msg
             st["last_move"] = {"number": number, "san": san, "label": label, "loss": round(loss, 1),
-                               "best": best}
+                               "best": best, "uci": rest[0] if rest else None}
         elif kind == "strength":
             st["strength"] = {"elo": msg[1], "name": msg[2]}
         elif kind == "auto":
@@ -343,6 +352,55 @@ class Controller:
 
         threading.Thread(target=work, daemon=True, name="install").start()
 
+    # ---------- chess.com ----------
+    def chesscom_sync(self, user=None):
+        """Your latest finished games plus daily games in progress, straight from chess.com."""
+        try:
+            user = chesscom.check_user(user or self.settings.get("chesscom_user"))
+            rows, daily = chesscom.recent(user), chesscom.in_progress(user)
+        except chesscom.ChessComError as e:
+            raise ApiError(502, str(e))
+        if user != self.settings.get("chesscom_user"):
+            self.settings["chesscom_user"] = user
+            self._save_settings()
+            self.emit_state()
+        self._cc_rows = {r["id"]: r for r in rows}
+        saved = {g.get("source", {}).get("id"): g["date"] for g in stats.load_games(review.GAMES_DIR)}
+        games = [dict({k: v for k, v in r.items() if k != "pgn"}, saved=saved.get(r["id"])) for r in rows]
+        return {"user": user, "games": games, "daily": daily}
+
+    def chesscom_import(self, ids):
+        """Analyses the chosen games with Stockfish in the background and adds them to Partidas."""
+        rows = [self._cc_rows[i] for i in ids if i in self._cc_rows]
+        if not rows:
+            raise ApiError(400, "Busque as partidas do chess.com primeiro.")
+        if not self._engine_available():
+            raise ApiError(409, "Falta o Stockfish. Instale em Ajustes.")
+        if self.state["busy"]["importing"]:
+            raise ApiError(409, "Já existe uma análise em andamento.")
+        self._set_busy("importing", {"game": 1, "of": len(rows), "frac": 0.0})
+
+        def work():
+            done, error = [], None
+            try:
+                engine = analyze.open_engine()
+                try:
+                    for n, row in enumerate(rows, 1):
+                        def tick(i, total, n=n):
+                            self.state["busy"]["importing"] = {"game": n, "of": len(rows), "frac": i / total}
+                            self.emit_state()
+                        done.append(analyze.import_game(row, engine, tick=tick))
+                finally:
+                    engine.quit()
+            except Exception as e:
+                L.warning("analise do chess.com falhou: %s", e)
+                error = f"{type(e).__name__}: {e}"
+            self._set_busy("importing", None)
+            self.publish("imported", {"stamps": done, "error": error})
+            self.toast("error" if error else "ok", error or f"{len(done)} partida(s) analisada(s) e salva(s).")
+
+        threading.Thread(target=work, daemon=True, name="chesscom-import").start()
+
     def reset_strength(self):
         strength.StrengthManager().reset()
         self.state["strength"] = None
@@ -353,7 +411,7 @@ class Controller:
         return [{"name": k, **v} for k, v in sorted(data.items())]
 
     def open_folder(self, which):
-        from .. import review
+        from ..analysis import review
         folders = {"games": review.GAMES_DIR, "logs": log.LOG_DIR}
         if which not in folders:
             raise ApiError(400, "Pasta desconhecida.")

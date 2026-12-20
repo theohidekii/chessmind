@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import chess
 
-from . import config
+from .. import config
 from .review import GAMES_DIR, LABELS_PT
 
 PROGRESS_PATH = config.ROOT / "training" / "progress.json"

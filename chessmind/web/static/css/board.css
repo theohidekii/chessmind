@@ -19,9 +19,9 @@
 .pc-w { --pf: #fbfcff; --ps: #0b1633; --pd: #3a4a78; }
 .pc-b { --pf: #0f1d46; --ps: #dfe8ff; --pd: #8ea6e6; }
 
-.pc { transition: transform .24s var(--ease), opacity .2s linear; cursor: default; }
+.pc { transition: transform .24s var(--ease), opacity .2s linear; cursor: default; transform-box: fill-box; transform-origin: center; }
 .pc.new { opacity: 0; }
-.pc.gone { opacity: 0; transition: opacity .18s linear; }
+.pc.gone { opacity: 0; transition: opacity .22s linear; pointer-events: none; }
 .board.interactive .pc.mine { cursor: grab; }
 .pc.dragging { transition: none; cursor: grabbing; filter: drop-shadow(0 10px 8px rgba(11, 22, 51, .45)); }
 
@@ -85,3 +85,20 @@
   .pc, .evalbar .white-side { transition: none; }
   .arrow-g, .mk-hint { animation: none; }
 }
+
+/* grade marks and the callout that announces a brilliant move (or a blunder) */
+.badge-pop { transform-box: fill-box; transform-origin: center; animation: badgePop .5s cubic-bezier(.2, 1.6, .4, 1) .2s both; filter: drop-shadow(0 3px 3px rgba(11, 22, 51, .45)); }
+.badge-glyph { font: 800 27px var(--ui); fill: #fff; }
+.badge-ring { fill: none; stroke-width: 4; transform-box: fill-box; transform-origin: center; animation: badgeRing .8s ease-out .25s both; }
+.burst { stroke-width: 5; stroke-linecap: round; opacity: 0; transform-origin: 0 0; animation: badgeBurst .7s ease-out both; }
+@keyframes badgePop { from { transform: scale(0) rotate(-35deg); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes badgeRing { from { transform: scale(.7); opacity: .9; } to { transform: scale(2.4); opacity: 0; } }
+@keyframes badgeBurst { 0% { opacity: 0; transform: scale(.5); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.35); } }
+.callout { position: absolute; top: 12px; left: 50%; z-index: 3; padding: 8px 20px; border-radius: 6px; background: var(--c); color: #fff; pointer-events: none;
+  font: 700 28px/1 var(--ui); font-stretch: 80%; box-shadow: 0 10px 24px -8px rgba(11, 22, 51, .6); animation: calloutIn 2.2s var(--ease) both; }
+@keyframes calloutIn { 0% { opacity: 0; transform: translate(-50%, -26px) scale(.8); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } 20% { transform: translate(-50%, 0) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -8px); } }
+.board.shake { animation: boardShake .45s; }
+@keyframes boardShake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .badge-pop, .badge-ring, .burst, .callout, .board.shake { animation: none; } .burst, .badge-ring { display: none; } }
+.mate-ring { fill: none; stroke: #c8402b; stroke-width: 7; transform-box: fill-box; transform-origin: center; }

@@ -26,7 +26,7 @@ import chess  # noqa: E402
 import chess.engine  # noqa: E402
 
 from chessmind import config, themes  # noqa: E402
-from chessmind.openings import _OPENINGS  # noqa: E402
+from chessmind.theory.openings import _OPENINGS  # noqa: E402
 
 DEPTH = 14
 SCAN_DEPTH = 10          # quick scan of every position; candidates are re-checked deeper

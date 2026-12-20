@@ -9,9 +9,11 @@ from pathlib import Path
 import chess
 import pytest
 
-from chessmind import config, pwsource, review
-from chessmind.runner import DEFAULT_SETTINGS, Runner
-from chessmind.tracker import board_from_moves
+from chessmind import config
+from chessmind.bot import pwsource
+from chessmind.analysis import review
+from chessmind.bot.runner import DEFAULT_SETTINGS, Runner
+from chessmind.bot.tracker import board_from_moves
 from tests.test_dom import CHROME, chesscom_html
 
 try:
@@ -133,7 +135,7 @@ def run_runner(q, **settings):
 
 
 def make_book(tmp_path, monkeypatch, san_line):
-    from chessmind import book as bk
+    from chessmind.theory import book as bk
     d = tmp_path / "books"
     d.mkdir()
     bk.build_polyglot([("X", "teste", san_line)], d / "t.bin")
@@ -182,7 +184,7 @@ def test_runner_ponders_on_the_opponents_likely_replies(chrome):
 
 # ---------------- forca adaptativa dentro do Runner ----------------
 def test_adaptive_strength_starts_below_max_and_rises_after_a_loss(chrome, tmp_path, monkeypatch):
-    from chessmind import strength
+    from chessmind.bot import strength
     monkeypatch.setattr(strength, "PATH", tmp_path / "strength.json")
     played = []
     monkeypatch.setattr(pwsource.PWBoard, "is_bot_page", lambda self: True)
@@ -221,7 +223,7 @@ def test_adaptive_strength_starts_below_max_and_rises_after_a_loss(chrome, tmp_p
 
 
 def test_adaptive_is_off_when_autoplay_is_off(chrome, tmp_path, monkeypatch):
-    from chessmind import strength
+    from chessmind.bot import strength
     monkeypatch.setattr(strength, "PATH", tmp_path / "strength.json")
     show(chrome, [], clocks={"w": "5:00", "b": "5:00"}, turn="w", opponent="Nora (2200) 5:00")
     q = queue.Queue()

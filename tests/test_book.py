@@ -3,8 +3,8 @@ import random
 import chess
 import pytest
 
-from chessmind import book as bk
-from chessmind.book import Book, build_eco_book, build_polyglot, parse_pgn_moves, read_eco_tsv
+from chessmind.theory import book as bk
+from chessmind.theory.book import Book, build_eco_book, build_polyglot, parse_pgn_moves, read_eco_tsv
 
 TSV = (
     "eco\tname\tpgn\n"

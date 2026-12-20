@@ -5,7 +5,8 @@ import json
 import chess
 import chess.pgn
 
-from .. import review, stats
+from ..analysis import review, stats
+from ..study import weakness
 from .chessapi import ApiError
 
 ID = r"(\d{8}-\d{6})"
@@ -13,6 +14,17 @@ ID = r"(\d{8}-\d{6})"
 
 def _key(fen):
     return " ".join(fen.split(" ")[:4])
+
+
+def _eval_text(node):
+    """The saved [%eval] from White's point of view, as '+0.35' / '-1.20' / '#3' (None if the move has none)."""
+    score = node.eval()
+    if score is None:
+        return None
+    white = score.white()
+    if white.is_mate():
+        return f"#{white.mate()}"
+    return f"{white.score() / 100:+.2f}"
 
 
 def _frames(pgn_path):
@@ -24,15 +36,19 @@ def _frames(pgn_path):
     if game is None:
         return None
     board = game.board()
-    out = [{"san": None, "uci": None, "fen": board.fen()}]
-    for move in game.mainline_moves():
-        san = board.san(move)
-        board.push(move)
-        out.append({"san": san, "uci": move.uci(), "fen": board.fen()})
+    out = [{"san": None, "uci": None, "fen": board.fen(), "eval": "0.00"}]
+    for node in game.mainline():
+        san = board.san(node.move)
+        board.push(node.move)
+        out.append({"san": san, "uci": node.move.uci(), "fen": board.fen(), "eval": _eval_text(node)})
     return out
 
 
 def register(router):
+    @router.get("/api/weakness")
+    def weaknesses(req):
+        return weakness.analyze(stats.load_games(review.GAMES_DIR))
+
     @router.get("/api/games")
     def games(req):
         data = stats.load_games(review.GAMES_DIR)
@@ -42,7 +58,7 @@ def register(router):
             rows.append({"id": g["date"], "when": stats.pretty_date(g["date"]), "outcome": s.get("outcome"),
                          "opponent": s.get("opponent"), "accuracy": s.get("accuracy"), "moves": s["moves"],
                          "opening": s.get("opening"), "counts": s.get("counts", {}),
-                         "color": s.get("user_color")})
+                         "color": s.get("user_color"), "site": (g.get("source") or {}).get("site")})
         return {"games": rows, "stats": stats.compute(data)}
 
     @router.get(r"/api/games/" + ID)

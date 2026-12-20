@@ -98,7 +98,11 @@ class PracticeEngine:
     def _get(self):
         if self._engine is None:
             flags = 0x4000 | 0x08000000
-            self._engine = chess.engine.SimpleEngine.popen_uci(find_stockfish(), creationflags=flags)
+            try:
+                path = find_stockfish()
+            except FileNotFoundError:
+                raise ApiError(503, "Falta o Stockfish. Instale em Ajustes.")
+            self._engine = chess.engine.SimpleEngine.popen_uci(path, creationflags=flags)
             self._engine.configure({"Threads": 1, "Hash": 32})
         return self._engine
 
@@ -117,8 +121,35 @@ class PracticeEngine:
     def evaluate(self, fen, seconds=0.2):
         """Score in pawns from the side to move's point of view."""
         board = board_from(fen)
-        info = self._get().analyse(board, chess.engine.Limit(time=seconds))
+        engine = self._get()
+        engine.configure({"UCI_LimitStrength": False})         # a bot game may have left it weakened
+        info = engine.analyse(board, chess.engine.Limit(time=seconds))
         return info["score"].pov(board.turn).score(mate_score=1000) / 100
+
+    def grade(self, fen, uci, seconds=0.2):
+        """Grades a move the way the game review does: {label, best_san, ev_best, ev_played, loss} (mover's view)."""
+        from ..analysis import review
+        board = board_from(fen)
+        move = parse_uci(board, uci)
+        engine = self._get()
+        engine.configure({"UCI_LimitStrength": False})
+        mover = board.turn
+        lines = engine.analyse(board, chess.engine.Limit(time=seconds), multipv=2)
+        score = lambda info: info["score"].pov(mover).score(mate_score=1000) / 100
+        top = lines[0]["pv"][0] if lines[0].get("pv") else move
+        ev_best = score(lines[0])
+        second = score(lines[1]) if len(lines) > 1 else None
+        after = board.copy()
+        after.push(move)
+        if after.is_game_over():
+            ev_played = 10.0 if after.is_checkmate() else 0.0
+        else:
+            ev_played = engine.analyse(after, chess.engine.Limit(time=seconds))["score"].pov(mover).score(mate_score=1000) / 100
+        ev_best = max(ev_best, ev_played)
+        label, loss = review.classify(ev_best, ev_played, move == top)
+        label = review.refine(board, move, label, ev_best, ev_played, second)
+        return {"label": label, "best_san": board.san(top), "ev_best": round(ev_best, 2), "ev_played": round(ev_played, 2),
+                "loss": round(loss, 1), "to": chess.square_name(move.to_square)}
 
     def close(self):
         if self._engine is not None:

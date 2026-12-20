@@ -3,7 +3,9 @@ import os
 from dataclasses import dataclass
 from typing import Optional
 
-from . import book, config, installer, pwsource
+from .theory import book
+from . import config, installer
+from .bot import pwsource
 
 
 @dataclass

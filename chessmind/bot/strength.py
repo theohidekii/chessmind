@@ -10,7 +10,7 @@ do motor, deixa de limitar a forca.
 """
 import json
 
-from . import config
+from .. import config
 
 MIN_ELO, MAX_ELO = 1320, 3190          # faixa do UCI_Elo do Stockfish
 DEFAULT_START = 2000

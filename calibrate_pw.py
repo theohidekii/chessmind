@@ -5,8 +5,9 @@ Nao precisa selecionar nada: o tabuleiro e a orientacao sao lidos da pagina.
 import cv2
 import numpy as np
 
-from chessmind import config, vision
-from chessmind.pwsource import PWBoard
+from chessmind import config
+from chessmind.bot import vision
+from chessmind.bot.pwsource import PWBoard
 
 try:
     pw = PWBoard()

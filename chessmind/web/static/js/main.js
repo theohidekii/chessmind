@@ -7,8 +7,11 @@ import { toast } from './ui.js';
 const PAGES = {
   jogar: () => import('./pages/play.js'),
   puzzles: () => import('./pages/puzzles.js'),
+  praticar: () => import('./pages/practice.js'),
   aprender: () => import('./pages/learn.js'),
+  aberturas: () => import('./pages/aberturas.js'),
   partidas: () => import('./pages/games.js'),
+  perfil: () => import('./pages/profile.js'),
   ajustes: () => import('./pages/settings.js'),
 };
 const view = document.getElementById('view');
@@ -54,6 +57,7 @@ store.subscribe(paintPill, { immediate: false });
 connectEvents({
   state: (s) => store.update(s),
   toast: (t) => toast(t.kind, t.text),
+  imported: (d) => window.dispatchEvent(new CustomEvent('cm-imported', { detail: d })),
   setup: (d) => window.dispatchEvent(new CustomEvent('cm-setup', { detail: d })),
   offline: () => { document.body.dataset.offline = '1'; },
   online: () => { delete document.body.dataset.offline; },

@@ -8,12 +8,13 @@ import time
 import chess
 import numpy as np
 
-from . import collect, config, log, vision
-from .book import Book
+from .. import config, log
+from ..analysis.review import GameReview, ev_to_pawns, infer_outcome, parse_opponent
+from ..theory.book import Book
+from . import collect, vision
 from .engine import Coach
-from .review import GameReview, infer_outcome, parse_opponent
 from .strength import StrengthManager
-from .timing import ev_to_pawns, human_delay, think_budget
+from .timing import human_delay, think_budget
 from .tracker import Tracker, placement_of
 
 PRESETS = {
@@ -34,7 +35,7 @@ class Runner(threading.Thread):
     """Mensagens enviadas em `out`:
     ("status", texto) | ("board", fen) | ("sugg", fen, [(uci, san, ev)]) | ("line", texto)
     ("clear",) | ("orient", brancas_embaixo) | ("auto", ligado) | ("alive",) | ("log", texto)
-    ("lastmove", numero, san, rotulo, perda, melhor_san) | ("review", resumo, caminho)
+    ("lastmove", numero, san, rotulo, perda, melhor_san, uci) | ("review", resumo, caminho)
     ("error", texto) | ("stopped",)
 
     `settings` e um dict compartilhado com a interface e lido a cada ciclo (vale em tempo real).
@@ -191,7 +192,7 @@ class Runner(threading.Thread):
                             L.info("seu lance %s%s: %s (perda %.1f, melhor %s)", mr.number, mr.san,
                                    mr.label, mr.loss, mr.best_san)
                             self.out.put(("lastmove", mr.number, mr.san, mr.label, mr.loss,
-                                          mr.best_san))
+                                          mr.best_san, mr.uci))
                         if board.is_game_over():
                             self._finish_game(board, state)
                         elif board.turn == user_color:

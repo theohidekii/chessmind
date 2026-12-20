@@ -12,20 +12,6 @@ import random
 import chess
 
 
-def ev_to_pawns(text):
-    """'+0.30' -> 0.3 ; '#3' -> +10 ; '#-2' -> -10 ; 'TB+' (tablebase: vitoria) -> +10 ; 'TB=' -> 0"""
-    if text in ("TB+", "TB="):
-        return 10.0 if text == "TB+" else 0.0
-    if text == "TB-":
-        return -10.0
-    try:
-        if text.startswith("#"):
-            return 10.0 if int(text[1:]) > 0 else -10.0
-        return float(text)
-    except ValueError:
-        return 0.0
-
-
 def think_budget(base, clock_s, board):
     """Tempo (s) que o motor pode gastar neste lance."""
     legal = board.legal_moves.count()

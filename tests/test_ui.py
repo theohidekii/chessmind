@@ -4,12 +4,19 @@ import time
 import chess
 import pytest
 
-from chessmind import puzzles as pz
-from chessmind.pwsource import CHROME_PATHS
+from chessmind import config
+from chessmind.study import puzzles as pz
+from chessmind.bot.pwsource import CHROME_PATHS
 from chessmind.web.controller import Controller
 from chessmind.web.routes import build_router
 from chessmind.web.server import WebApp
 
+
+try:
+    config.find_stockfish()
+    HAS_ENGINE = True
+except FileNotFoundError:
+    HAS_ENGINE = False
 pw_api = pytest.importorskip("playwright.sync_api")
 CHROME = next((p for p in CHROME_PATHS if p and __import__("os").path.exists(p)), None)
 pytestmark = pytest.mark.skipif(CHROME is None, reason="Chrome not installed")
@@ -59,7 +66,7 @@ def move(page, uci, flipped=False):
 
 
 def test_every_tab_opens(page, app):
-    for route, marker in [("jogar", ".statusline"), ("puzzles", "[data-state=ready]"), ("aprender", ".trackrow"),
+    for route, marker in [("jogar", ".statusline"), ("puzzles", ".pr-side.lobby"), ("aprender", ".trackrow"), ("aberturas", ".rep-card"),
                           ("partidas", ".learn, .split"), ("ajustes", ".setsec")]:
         page.goto(f"{app.url()}#/{route}")
         page.wait_for_selector(marker, timeout=8000)
@@ -68,6 +75,8 @@ def test_every_tab_opens(page, app):
 
 def test_puzzle_wrong_then_right(page, app):
     page.goto(app.url() + "#/puzzles")
+    page.wait_for_selector(".pr-side.lobby")            # the opening screen comes first
+    page.click("text=Começar a treinar")
     page.wait_for_selector("[data-state=ready]", timeout=8000)
     pid = page.locator("section.split").get_attribute("data-puzzle")
     p = app.controller.puzzles.get(pid)
@@ -76,11 +85,14 @@ def test_puzzle_wrong_then_right(page, app):
     wrong = next(m.uci() for m in board.legal_moves if m.uci() != p["solution"][0])
     move(page, wrong, flipped)
     page.wait_for_selector(".feedback.bad", timeout=3000)
+    if HAS_ENGINE:                                    # the wrong move is explained by the opponent's best reply
+        page.wait_for_function("document.querySelector('.feedback.bad').innerText.includes('o adversário')", timeout=4000)
     for i in range(0, len(p["solution"]), 2):
         move(page, p["solution"][i], flipped)
         time.sleep(1.2)
     page.wait_for_selector("[data-state=solved]", timeout=5000)
     assert page.locator("text=Próximo puzzle").is_visible()
+    assert page.locator(".explain li").count() >= 1 and "Por que funciona" in page.locator(".explain").inner_text()
     assert app.controller.puzzles.progress.data["items"][pid]["failed"] == 1   # the wrong try counted
 
 
@@ -101,6 +113,108 @@ def test_opening_trainer_rejects_off_book_and_follows_book(page, app):
     page.click("text=Treinar esta abertura")
     time.sleep(1.2)                                   # the book plays 1.e4 for white
     move(page, "g8f6", True)                          # off book
+    page.wait_for_selector(".feedback.bad")
+    move(page, "c7c6", True)
+    page.wait_for_selector(".feedback.good")
+
+
+def test_lesson_completes_with_a_recap_and_line_autoplays(page, app):
+    from chessmind.study.learn import content
+    page.goto(app.url() + "#/aprender/licao/cavalo")
+    page.wait_for_selector(".lessontext p")
+    for st in content.lesson("cavalo")["steps"]:
+        if st["kind"] == "try":
+            move(page, st["answers"][0], bool(st.get("flip")))
+            page.wait_for_selector(".feedback.good")
+        elif st["kind"] == "play":
+            return                                    # needs the engine to reply; covered by the API tests
+        page.click("button.primary")
+    page.wait_for_selector(".complete")
+    assert "Lição concluída" in page.locator(".complete").inner_text()
+    page.goto(app.url() + "#/aprender/abertura/caro-kann")
+    page.wait_for_selector(".moveline .mv")
+    page.click("text=Reproduzir")
+    page.wait_for_selector(".moveline .mv.on", timeout=4000)
+
+
+def sit(page, app, mode):
+    """Open Praticar in the lobby and start a game in `mode` ('Jogar sozinho' or 'Contra o bot')."""
+    page.goto(app.url() + "#/praticar")
+    page.click(f".tile:has-text('{mode}')")
+    page.click("text=Começar partida")
+    page.wait_for_selector("text=Opções da partida")
+
+
+def test_practice_solo_and_bot_with_opening(page, app):
+    sit(page, app, "Jogar sozinho")
+    move(page, "e2e4")                                # both sides by hand
+    page.wait_for_function("document.querySelectorAll('.moveline .mv').length == 1")
+    move(page, "e7e5")
+    page.wait_for_function("document.querySelectorAll('.moveline .mv').length == 2")
+    page.click("text=Desfazer")
+    page.wait_for_function("document.querySelectorAll('.moveline .mv').length == 1")
+    page.click("text=Mudar configurações")
+    page.click(".tile:has-text('Contra o bot')")
+    page.click(".tile:has-text('Pretas')")             # you are Black, so the bot is White
+    page.select_option("select[aria-label='Abertura do bot']", "italiana")
+    page.click("text=Começar partida")
+    page.wait_for_function("document.querySelectorAll('.moveline .mv').length == 1", timeout=8000)   # 1.e4 from the book
+    assert page.locator(".moveline .mv").first.inner_text().endswith("e4")
+    move(page, "e7e5", True)
+    page.wait_for_function("document.querySelectorAll('.moveline .mv').length >= 3", timeout=8000)
+    assert page.locator(".moveline .mv").nth(2).inner_text().endswith("Nf3")     # still in the book
+
+
+def test_checkmate_topples_the_king_and_announces_it(page, app):
+    sit(page, app, "Jogar sozinho")
+    for n, uci in enumerate(("f2f3", "e7e5", "g2g4", "d8h4"), 1):
+        move(page, uci)
+        page.wait_for_function(f"document.querySelectorAll('.moveline .mv').length == {n}")   # a slow machine must not drop a click
+    page.wait_for_selector(".callout:has-text('Xeque-mate')")
+    assert "Xeque-mate" in page.locator(".callout").inner_text()
+    assert page.locator(".mate-ring").count() == 1
+    page.click("text=Desfazer")                      # leaving the position clears the effects
+    page.wait_for_function("document.querySelectorAll('.mate-ring').length == 0")
+
+
+def test_brilliant_lesson_awards_the_badge(page, app):
+    page.goto(app.url() + "#/aprender/licao/brilhante-o-que-e")
+    page.wait_for_selector(".lessontext p")
+    page.click("button.primary")
+    page.wait_for_selector(".moveline .mv")
+    for _ in range(3):
+        if page.locator(".feedback, .board .badge").count():
+            break
+        page.click("button.primary")
+    while not page.locator(".board").first.get_attribute("class") or page.locator("text=Ache o sacrifício").count() == 0:
+        page.click("button.primary")
+    move(page, "f3e5")
+    page.wait_for_selector(".board .badge")
+    page.wait_for_selector(".callout:has-text('Brilhante')")
+
+
+def test_profile_page_and_tab_order(page, app):
+    page.goto(app.url() + "#/perfil")
+    page.wait_for_selector(".profile .nextstep")
+    assert page.locator(".profile .statrow").count() == 2
+    assert page.locator("nav.tabs a").all_inner_texts() == ["Jogar", "Praticar", "Puzzles", "Aprender", "Aberturas", "Partidas", "Perfil"]
+    assert page.locator("nav.tabs a[aria-current=page]").inner_text() == "Perfil"
+
+
+def test_repertoire_study_then_drill(page, app):
+    page.goto(app.url() + "#/aberturas/caro-kann")
+    page.wait_for_selector(".feedback:has-text('Jogue o lance indicado')")     # white played 1.e4 by itself
+    move(page, "c7c6", True)
+    page.wait_for_selector(".feedback:has-text('No livro')")
+    page.wait_for_selector(".rep-guide")                                        # 2...d5, with the reason
+    move(page, "d7d5", True)
+    page.wait_for_selector(".rep-choice")                                       # 3.Nc3, 3.e5 or 3.exd5: you pick the reply
+    assert page.locator(".rep-choice").count() == 3
+    page.locator(".rep-choice").first.click()
+    page.wait_for_selector(".rep-guide:has-text('dxe4')")
+    page.click(".seg button:has-text('Treinar')")                               # drill: no arrows, off-book moves are refused
+    page.wait_for_selector(".feedback:has-text('Sua vez')", timeout=8000)
+    move(page, "g8f6", True)
     page.wait_for_selector(".feedback.bad")
     move(page, "c7c6", True)
     page.wait_for_selector(".feedback.good")

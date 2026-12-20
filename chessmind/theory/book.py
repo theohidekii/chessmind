@@ -16,7 +16,7 @@ from pathlib import Path
 import chess
 import chess.polyglot
 
-from .config import ROOT
+from ..config import ROOT
 
 BOOKS_DIR = ROOT / "engine" / "books"
 ECO_DIR = BOOKS_DIR / "eco"

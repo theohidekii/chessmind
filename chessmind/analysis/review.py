@@ -8,16 +8,29 @@ from dataclasses import asdict, dataclass, field
 import chess
 import chess.pgn
 
-from . import config
-from .openings import opening_name
-from .timing import ev_to_pawns
+from .. import config
+from ..theory.openings import opening_name
 
 GAMES_DIR = config.ROOT / "games"
 
-LABELS_PT = {"best": "Melhor", "excellent": "Excelente", "good": "Bom",
+LABELS_PT = {"brilliant": "Brilhante", "great": "Ótimo", "best": "Melhor", "excellent": "Excelente", "good": "Bom",
              "inaccuracy": "Imprecisao", "mistake": "Erro", "blunder": "Gafe"}
-NAG = {"inaccuracy": chess.pgn.NAG_DUBIOUS_MOVE, "mistake": chess.pgn.NAG_MISTAKE,
+NAG = {"brilliant": chess.pgn.NAG_BRILLIANT_MOVE, "great": chess.pgn.NAG_GOOD_MOVE, "inaccuracy": chess.pgn.NAG_DUBIOUS_MOVE, "mistake": chess.pgn.NAG_MISTAKE,
        "blunder": chess.pgn.NAG_BLUNDER}
+
+
+def ev_to_pawns(text):
+    """'+0.30' -> 0.3 ; '#3' -> +10 ; '#-2' -> -10 ; 'TB+' (tablebase: vitoria) -> +10 ; 'TB=' -> 0"""
+    if text in ("TB+", "TB="):
+        return 10.0 if text == "TB+" else 0.0
+    if text == "TB-":
+        return -10.0
+    try:
+        if text.startswith("#"):
+            return 10.0 if int(text[1:]) > 0 else -10.0
+        return float(text)
+    except ValueError:
+        return 0.0
 
 
 WIN_WORDS = ("venceu", "ganhou", "vitoria", "vitória", "won", "victory", "vencedor")
@@ -88,6 +101,57 @@ def classify(ev_best, ev_played, is_best_move):
     return "blunder", loss
 
 
+PIECE_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
+
+
+def _balance(board):
+    """Material (pawns) of the side to move minus the other side's."""
+    total = 0
+    for piece in board.piece_map().values():
+        total += PIECE_VALUE[piece.piece_type] * (1 if piece.color == board.turn else -1)
+    return total
+
+
+def _quiet(board, alpha, beta, depth):
+    """Material balance for the side to move once captures and promotions have run out (stand-pat negamax)."""
+    stand = _balance(board)
+    if depth == 0 or stand >= beta:
+        return min(stand, beta) if stand >= beta else stand
+    alpha = max(alpha, stand)
+    for move in list(board.legal_moves):
+        if board.is_capture(move) or move.promotion:
+            board.push(move)
+            score = -_quiet(board, -beta, -alpha, depth - 1)
+            board.pop()
+            if score >= beta:
+                return beta
+            alpha = max(alpha, score)
+    return alpha
+
+
+def is_sacrifice(board, move):
+    """True when `move` (played on `board`) gives up at least two pawns of material by force: after the
+    captures that follow, the mover is that much worse off than before. Checkmate is never a sacrifice."""
+    before = _balance(board)
+    after = board.copy()
+    after.push(move)
+    if after.is_game_over():
+        return False
+    return -_quiet(after, -99, 99, 8) <= before - 2
+
+
+def refine(board, move, label, ev_best, ev_played, second=None):
+    """Upgrades a good move to 'brilliant' (a sound sacrifice in a position that was not already won) or
+    'great' (the only move that keeps the advantage: the second best is much worse)."""
+    # not "brilliant" when already crushing, unless the sacrifice forces mate from a position that was not won on material
+    crushing = ev_best > 6 and not (ev_best >= 9 and _balance(board) <= 2)
+    if label in ("best", "excellent") and ev_played >= -1.0 and not crushing and is_sacrifice(board, move):
+        return "brilliant"
+    if label == "best" and second is not None and win_percent(ev_best) - win_percent(second) >= 12:
+        return "great"
+    return label
+
+
 def move_accuracy(loss):
     """Precisao (0-100) de um lance dado a perda de win% (formula do Lichess)."""
     return max(0.0, min(100.0, 103.1668 * math.exp(-0.04354 * loss) - 3.1669))
@@ -104,6 +168,7 @@ class MoveReview:
     label: str
     fen_before: str
     line: list = field(default_factory=list)      # linha do motor (SAN) a partir da posicao
+    uci: str = ""
 
 
 class GameReview:
@@ -152,11 +217,13 @@ class GameReview:
             return None
         ev_best = p["top"][0][1]
         label, loss = classify(ev_best, ev_played, move == p["top"][0][0])
+        second = p["top"][1][1] if len(p["top"]) > 1 else None
+        label = refine(before, move, label, ev_best, ev_played, second)
         number = f"{before.fullmove_number}." if before.turn == chess.WHITE else f"{before.fullmove_number}..."
         mr = MoveReview(number=number, san=before.san(move), best_san=p["best_san"],
                         ev_best=round(ev_best, 2), ev_played=round(ev_played, 2),
                         loss=round(loss, 1), label=label, fen_before=before.fen(),
-                        line=p["line"])
+                        line=p["line"], uci=move.uci())
         self.moves.append(mr)
         return mr
 
@@ -206,7 +273,8 @@ class GameReview:
                 node = node.variations[0]
                 mr = by_ply.get(b.fen())
                 if mr and mr.san == b.san(node.move):
-                    node.comment = f"[%eval {mr.ev_played:+.2f}] {LABELS_PT[mr.label]}"
+                    white_pov = mr.ev_played if b.turn == chess.WHITE else -mr.ev_played     # PGN evals are White's
+                    node.comment = f"[%eval {white_pov:+.2f}] {LABELS_PT[mr.label]}"
                     if mr.label in NAG:
                         node.nags.add(NAG[mr.label])
                 b.push(node.move)

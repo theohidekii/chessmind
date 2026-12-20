@@ -118,7 +118,7 @@ export function render() {
     pending.toggles = { show_arrows: pending.arrows, ponder: pending.ponder, book: pending.book, humanize: pending.humanize, adaptive };
   }
 
-  let lastFen = null;
+  let lastFen = null, badgeKey;
   function update(s) {
     statusLine.dataset.kind = s.status.kind;
     statusBig.textContent = s.running ? s.status.text.replace(/\.$/, '') : 'Coach parado';
@@ -135,6 +135,9 @@ export function render() {
       lastFen = s.fen;
       board.setCheck(null);
     }
+    const lm = s.last_move, key = lm ? lm.number + lm.san : null;
+    if (badgeKey === undefined) badgeKey = key;                      // a grade already there when the page opened is not news
+    else if (key && key !== badgeKey && lm.uci) { badgeKey = key; board.showBadge(lm.uci.slice(2, 4), lm.label, { celebrate: true }); }
     board.setArrows(s.sugg.slice(0, 3).map((m, i) => ({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), color: ARROW_COLORS[i], width: i ? 11 : 15 })));
 
     // evaluation: the engine scores from the side to move; the bar shows White's point of view

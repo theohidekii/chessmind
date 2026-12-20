@@ -2,7 +2,8 @@ import random
 
 import chess
 
-from chessmind.timing import complexity_factor, ev_to_pawns, human_delay, think_budget
+from chessmind.analysis.review import ev_to_pawns
+from chessmind.bot.timing import complexity_factor, human_delay, think_budget
 
 
 def test_ev_to_pawns():

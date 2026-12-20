@@ -1,16 +1,14 @@
 // Puzzles: tactics from the built-in pack, plus your own mistakes.
-import { h, append, segmented } from '../dom.js';
+import { h, append, segmented, tiles, icon } from '../dom.js';
 import { api } from '../api.js';
 import { Board } from '../board.js';
 import { guard, toast } from '../ui.js';
-import { plural } from '../format.js';
+import { plural, wait } from '../format.js';
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function render() {
-  const cat = await api.get('/api/puzzles/catalogue');
+async function play(cat, start, backToLobby) {
   const board = new Board(h('div'), { coords: true, interactive: false });
-  let mode = 'mix', theme = null, level = null;
+  let mode = start.mode, theme = start.theme, level = start.level;
   let p = null;                                   // current puzzle
   let step = 0, tries = 1, hints = 0, finished = false, busy = false;
   const seen = [];
@@ -20,6 +18,7 @@ export async function render() {
   const statusLine = h('div', { class: 'statusline' }, h('span', { class: 'sq' }), instruction, meter);
   const feedback = h('div', { class: 'feedback', role: 'status' });
   const themesBox = h('div', { class: 'chips' });
+  const explainBox = h('div', { class: 'explain' });
   const hintBtn = h('button', { class: 'btn', type: 'button' }, 'Dica');
   const solBtn = h('button', { class: 'btn', type: 'button' }, 'Ver solução');
   const nextBtn = h('button', { class: 'btn primary', type: 'button' }, 'Próximo puzzle');
@@ -82,6 +81,7 @@ export async function render() {
     solBtn.disabled = hintBtn.disabled = true;
     nextBtn.hidden = true;
     themesBox.textContent = '';
+    explainBox.textContent = '';
     try {
       const q = new URLSearchParams({ mode: mode === 'theme' ? 'mix' : mode, exclude: seen.slice(-8).join(',') });
       if (mode === 'theme' && theme) q.set('theme', theme);
@@ -132,12 +132,13 @@ export async function render() {
       tries++;
       board.setMarks({ [to]: 'bad' });
       setTimeout(() => board.setMarks({}), 700);
-      say('bad', 'Não foi esse.', 'Tente outro lance.');
+      say('bad', 'Não foi esse.', res.refutation || 'Tente outro lance.');
       return false;
     }
     board.setMarks({});
     board.setPosition(res.fen_move, { moves: [[from, to]] });
     board.setLastMove(from, to);
+    board.showBadge(to, 'best');
     if (res.done) return finish(true, res);
     say('good', 'Isso.', 'Continue.');
     board.lock(true);
@@ -155,6 +156,7 @@ export async function render() {
     board.setPosition(res.fen ?? board.fen, { moves: [[from, to]] });
     finished = true;
     const good = res.correct;
+    if (good) board.showBadge(to, 'best');
     say(good ? 'good' : 'bad', good ? (res.good ? 'Boa alternativa.' : 'Era esse.') : 'Não foi dessa vez.',
       `O melhor lance era ${res.best_san}. Linha: ${res.line}`);
     board.setArrows(!good ? [{ from: res.best_uci.slice(0, 2), to: res.best_uci.slice(2, 4), color: 'green' }] : []);
@@ -164,8 +166,16 @@ export async function render() {
     return true;
   }
 
-  async function finish(solved, res) {
+  function showExplanation(ex) {
+    explainBox.textContent = '';
+    if (!ex) return;
+    append(explainBox, [h('h4', {}, 'Por que funciona'), h('p', { class: 'read' }, ex.idea),
+      h('ol', { class: 'steps' }, ex.steps.map((st) => h('li', { class: st.solver ? 'me' : 'opp' }, st.text)))]);
+  }
+
+  async function finish(solved, res, ex) {
     finished = true;
+    showExplanation(ex || res?.explanation);
     el.dataset.state = solved ? 'solved' : 'shown';
     board.setInteractive(false);
     const clean = solved && hints === 0 && tries === 1;
@@ -205,16 +215,18 @@ export async function render() {
       finished = true;
       api.post('/api/puzzles/result', { id: p.id, solved: false });
       nextBtn.hidden = false;
-    } else finish(false);
+    } else finish(false, null, r.explanation);
   });
 
   nextBtn.addEventListener('click', load);
   board.opts.onMove = onMove;
 
+  const backBtn = h('button', { class: 'btn quiet', type: 'button' }, 'Voltar ao início');
+  backBtn.addEventListener('click', backToLobby);
   const stage = h('div', { class: 'stage noeval' }, board.host);
   const panel = h('div', { class: 'sheet' },
-    h('section', {}, h('h3', {}, 'Puzzles'), h('div', { style: { marginBottom: '12px' } }, modeSeg), pickers),
-    h('section', {}, feedback, themesBox, h('div', { class: 'tools' }, hintBtn, solBtn, nextBtn)),
+    h('section', {}, h('div', { class: 'phead' }, h('h3', {}, 'Puzzles'), backBtn), h('div', { style: { marginBottom: '12px' } }, modeSeg), pickers),
+    h('section', {}, feedback, themesBox, explainBox, h('div', { class: 'tools' }, hintBtn, solBtn, nextBtn)),
     h('section', {}, h('h4', {}, 'Seu treino'), statsBox,
       h('p', { class: 'faint', style: { marginTop: '10px', fontSize: 'var(--t-1)' } },
         `${cat.total} puzzles gerados por partidas de motor e verificados pelo Stockfish. Os que você erra voltam depois.`)),
@@ -223,5 +235,74 @@ export async function render() {
   drawPickers();
   drawStats(cat.stats);
   load();
-  return { el, title: 'Puzzles', destroy() { board.destroy(); } };
+  return { el, destroy() { board.destroy(); } };
+}
+
+// ---------- the opening screen: a taste of what is coming, then the choices ----------
+const SAMPLE = 'r3k3/8/8/3N4/8/8/PPP5/4K3 w - - 0 1';
+
+export async function render() {
+  const cat = await api.get('/api/puzzles/catalogue');
+  const asked = sessionStorage.getItem('cm-puzzle-mode');
+  sessionStorage.removeItem('cm-puzzle-mode');
+  const root = h('div', { class: 'puzzle-root' });
+  let current = null;
+  const out = { el: root, title: 'Puzzles', destroy() { current?.destroy?.(); } };
+
+  const begin = async (start) => {
+    current?.destroy?.();
+    current = await play(cat, start, lobby);
+    root.textContent = '';
+    root.append(current.el);
+  };
+
+  function lobby() {
+    current?.destroy?.(); current = null;
+    const pick = { mode: 'mix', theme: null, level: null };
+    const board = new Board(h('div'), { coords: true, interactive: false });
+    board.setPosition(SAMPLE, { animate: false });
+    board.setArrows([{ from: 'd5', to: 'c7', color: 'gold', width: 15 }, { from: 'c7', to: 'e8', color: 'red', width: 11 }, { from: 'c7', to: 'a8', color: 'red', width: 11 }]);
+    setTimeout(() => board.showBadge('c7', 'best'), 400);
+    const s = cat.stats;
+    const cell = (n, label) => h('div', {}, h('b', {}, String(n)), h('span', {}, label));
+    const extra = h('div', { class: 'fieldset' });
+    const modes = [
+      { value: 'mix', label: 'Variado', note: 'Um pouco de tudo', icon: icon('wn') },
+      { value: 'theme', label: 'Por tema', note: 'Garfo, cravada, mate…', icon: icon('wb') },
+      { value: 'review', label: 'Rever', note: 'Os que você errou antes', icon: icon('wr') },
+      { value: 'mistakes', label: 'Meus erros', note: cat.mistakes ? `${plural(cat.mistakes, 'posição', 'posições')} das suas partidas` : 'Sem partidas analisadas ainda', icon: icon('wq') }];
+    const modeTiles = tiles({ label: 'Tipo de treino', value: pick.mode, cls: 'two', options: modes,
+      onChange: (v) => { if (v === 'mistakes' && !cat.mistakes) return; pick.mode = v; if (v !== 'theme') pick.theme = null; modeTiles.set(v); drawExtra(); } });
+    function drawExtra() {
+      extra.textContent = '';
+      if (pick.mode === 'theme') {
+        append(extra, [h('h4', {}, 'Tema'), h('div', { class: 'chips' }, cat.themes.map((t) => {
+          const b = h('button', { class: 'chip', type: 'button', 'aria-pressed': String(pick.theme === t.id) }, `${t.label} ${t.count}`);
+          b.addEventListener('click', () => { pick.theme = pick.theme === t.id ? null : t.id; drawExtra(); });
+          return b;
+        }))]);
+      }
+      if (pick.mode === 'mix' || pick.mode === 'theme') {
+        append(extra, [h('h4', { style: { marginTop: '14px' } }, 'Dificuldade'), segmented({ label: 'Dificuldade', value: pick.level ?? 0,
+          options: [{ value: 0, label: 'Todas' }, ...cat.levels.map((l) => ({ value: l.level, label: String(l.level) }))],
+          onChange: (v) => { pick.level = v || null; drawExtra(); } })]);
+      }
+    }
+    drawExtra();
+    const go = h('button', { class: 'btn primary go', type: 'button' }, 'Começar a treinar');
+    go.addEventListener('click', () => begin(pick));
+    root.textContent = '';
+    root.append(h('section', { class: 'pr' },
+      h('div', { class: 'pr-table' }, h('div', { class: 'stage noeval' }, board.host),
+        h('p', { class: 'caption' }, 'O cavalo em c7 dá xeque no rei e ataca a torre. É assim que um puzzle começa: ache o lance que decide.')),
+      h('aside', { class: 'pr-side lobby' }, h('h2', {}, 'Treino de táticas'),
+        h('p', { class: 'read' }, `${cat.total} puzzles verificados pelo Stockfish. Os que você erra voltam depois.`),
+        h('div', { class: 'statrow' }, cell(s.streak, 'em sequência'), cell(s.today, 'resolvidos hoje'),
+          cell(s.attempts ? Math.round((100 * s.solved) / s.attempts) + '%' : '—', 'de acerto de primeira')),
+        modeTiles, extra, go)));
+    current = { destroy() { board.destroy(); } };
+  }
+
+  if (asked === 'mistakes' && cat.mistakes) await begin({ mode: 'mistakes', theme: null, level: null }); else lobby();
+  return out;
 }

@@ -6,9 +6,9 @@ from pathlib import Path
 import chess
 import pytest
 
-from chessmind import pwsource
-from chessmind.pwsource import JS_DOM, JS_DRAW, JS_HIDE, JS_STATE, arrows_svg, square_center_xy
-from chessmind.tracker import Tracker, board_from_moves, placement_of
+from chessmind.bot import pwsource
+from chessmind.bot.pwsource import JS_DOM, JS_DRAW, JS_HIDE, JS_STATE, arrows_svg, square_center_xy
+from chessmind.bot.tracker import Tracker, board_from_moves, placement_of
 
 CHROME = next((p for p in pwsource.CHROME_PATHS if Path(p).exists()), None)
 needs_chrome = pytest.mark.skipif(CHROME is None, reason="Chrome nao encontrado")

@@ -3,8 +3,8 @@ import cv2
 import numpy as np
 import pytest
 
-from chessmind import collect, vision
-from chessmind.tracker import placement_of
+from chessmind.bot import collect, vision
+from chessmind.bot.tracker import placement_of
 
 
 def render(board, white_bottom=True, px=400):

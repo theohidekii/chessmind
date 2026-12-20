@@ -1,12 +1,12 @@
 """Learning content as the web app serves it: tracks, lessons, openings and the glossary."""
 import chess
 
-from . import track_basics, track_endings, track_strategy, track_tactics
+from . import track_basics, track_endings, track_brilliant, track_strategy, track_tactics
 from .glossary import GLOSSARY
 from .openings import OPENINGS
 from .steps import START
 
-TRACKS = [track_basics.TRACK, track_strategy.TRACK, track_tactics.TRACK, track_endings.TRACK]
+TRACKS = [track_basics.TRACK, track_strategy.TRACK, track_tactics.TRACK, track_endings.TRACK, track_brilliant.TRACK]
 _LESSONS = {l["id"]: dict(l, track=t["id"]) for t in TRACKS for l in t["lessons"]}
 _OPENINGS = {o["id"]: o for o in OPENINGS}
 

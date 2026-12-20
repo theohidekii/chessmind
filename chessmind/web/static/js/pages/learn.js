@@ -1,10 +1,10 @@
 // Aprender: lessons, the opening library and a short glossary.
 import { h, append } from '../dom.js';
 import { api } from '../api.js';
-import { Board } from '../board.js';
+import { Board, miniBoard } from '../board.js';
 import { guard } from '../ui.js';
+import { SIDE, wait } from '../format.js';
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const KEY = 'cm-learn';
 const progress = {
   read() { try { return JSON.parse(localStorage.getItem(KEY)) || { lessons: {}, openings: {} }; } catch { return { lessons: {}, openings: {} }; } },
@@ -25,17 +25,60 @@ export function rich(text) {
   return out;
 }
 
-const sideLabel = { white: 'Brancas', black: 'Pretas' };
+const SQ = /(?<![\w.-])([a-h][1-8])(?![\w-])/g;
+const SENTENCE = /(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ*])/;
+
+/** Turns square names ("e4") inside rich nodes into buttons that flash the square on the board. */
+function withRefs(nodes, onRef) {
+  const split = (str) => {
+    const out = []; let last = 0, m;
+    SQ.lastIndex = 0;
+    while ((m = SQ.exec(str))) {
+      if (m.index > last) out.push(str.slice(last, m.index));
+      const sq = m[1];
+      const b = h('button', { type: 'button', class: 'sqref', title: 'Mostrar no tabuleiro' }, sq);
+      b.addEventListener('click', () => onRef(sq));
+      b.addEventListener('mouseenter', () => onRef(sq));
+      out.push(b); last = SQ.lastIndex;
+    }
+    if (last < str.length) out.push(str.slice(last));
+    return out;
+  };
+  return nodes.flatMap((n) => {
+    if (typeof n === 'string') return split(n);
+    const t = n.textContent; n.textContent = ''; n.append(...split(t)); return [n];
+  });
+}
+
+/** Short paragraphs (two sentences at most); the first one is the lead. Square names become clickable. */
+export function prose(text, onRef) {
+  const sentences = (text || '').split(SENTENCE).filter(Boolean);
+  const groups = [];
+  for (let i = 0; i < sentences.length; i += 2) groups.push(sentences.slice(i, i + 2).join(' '));
+  return groups.map((g, i) => {
+    const nodes = rich(g);
+    return h('p', { class: i === 0 ? 'lead' : '', style: { '--i': i } }, onRef ? withRefs(nodes, onRef) : nodes);
+  });
+}
+
+/** Play/pause for a list of frames: `step()` advances, `atEnd()` says it is over, `restart()` rewinds. */
+function autoplay({ step, atEnd, restart }) {
+  const b = h('button', { class: 'btn', type: 'button' }, 'Reproduzir');
+  let timer = null;
+  const stop = () => { clearInterval(timer); timer = null; b.textContent = 'Reproduzir'; };
+  b.addEventListener('click', () => {
+    if (timer) return stop();
+    if (atEnd()) restart();
+    b.textContent = 'Pausar';
+    timer = setInterval(() => (atEnd() ? stop() : step()), 1600);
+  });
+  b.stop = stop;
+  return b;
+}
+
+const KIND = { show: ['Observe', 'look'], explore: ['Explore', 'play'], try: ['Sua vez', 'try'], play: ['Jogue', 'try'], line: ['Acompanhe', 'look'] };
 const norm = (s) => ({ from: s.slice(0, 2), to: s.slice(2, 4) });
 const toArrows = (list = []) => list.map(([f, t, c]) => ({ from: f, to: t, color: c }));
-
-function miniBoard(fen, size, flip = false) {
-  const host = h('div', { class: 'mini', style: { '--mini': size + 'px' } });
-  const b = new Board(host, { coords: false, interactive: false, flipped: flip });
-  b.setPosition(fen, { animate: false });
-  host.board = b;
-  return host;
-}
 
 export async function render(params = []) {
   if (params[0] === 'licao' && params[1]) return lessonPage(params[1]);
@@ -61,6 +104,14 @@ async function home() {
           h('span', { class: 'faint' }, `${finished} de ${t.lessons.length} lições feitas`)), list));
   });
 
+  const all = idx.tracks.flatMap((t) => t.lessons);
+  const doneCount = all.filter((l) => done.lessons[l.id]).length;
+  const cont = all.find((l) => !done.lessons[l.id]);
+  const summary = h('div', { class: 'learnprog' },
+    h('div', {}, h('b', {}, `${doneCount} de ${all.length} lições`), h('progress', { max: all.length, value: doneCount, 'aria-label': 'Lições concluídas' })),
+    cont ? h('a', { class: 'btn primary', href: '#/aprender/licao/' + cont.id }, (doneCount ? 'Continuar: ' : 'Começar: ') + cont.title)
+      : h('span', { class: 'chip mata' }, 'Todas as lições concluídas'));
+
   const grid = h('div', { class: 'openings' });
   const filt = h('div', { class: 'chips' });
   function drawOpenings() {
@@ -74,7 +125,7 @@ async function home() {
     for (const o of idx.openings.filter((x) => filter === 'all' || x.side === filter)) {
       grid.append(h('a', { class: 'opening', href: `#/aprender/abertura/${o.id}` },
         miniBoard(o.fen, 112, o.side === 'black'),
-        h('div', {}, h('b', {}, o.name), h('span', { class: 'faint' }, `${sideLabel[o.side]}, ${o.eco}`),
+        h('div', {}, h('b', {}, o.name), h('span', { class: 'faint' }, `${SIDE[o.side]}, ${o.eco}`),
           done.openings[o.id] ? h('span', { class: 'chip mata' }, 'Treinada') : null)));
     }
   }
@@ -83,7 +134,7 @@ async function home() {
   const glossary = h('dl', { class: 'glossary' }, idx.glossary.map((g) => [h('dt', {}, g.term), h('dd', {}, g.text)]));
   const el = h('div', { class: 'learn' },
     h('header', { class: 'learnhead' }, h('h1', {}, 'Aprender'),
-      h('p', { class: 'read' }, 'Comece pelos primeiros passos ou vá direto à abertura que você quer jogar. Cada lição é curta e você joga no tabuleiro.')),
+      h('p', { class: 'read' }, 'Comece pelos primeiros passos ou vá direto à abertura que você quer jogar. Cada lição é curta e você joga no tabuleiro.'), summary),
     trackEls,
     h('section', { class: 'libhead' }, h('h2', {}, 'Biblioteca de aberturas'),
       h('p', { class: 'read' }, 'Cada abertura tem a ideia, os planos para os dois lados, os erros mais comuns, uma armadilha e um treino em que você joga a abertura contra o livro.'),
@@ -97,12 +148,15 @@ async function lessonPage(id) {
   const lesson = await api.get('/api/learn/lesson/' + id);
   const board = new Board(h('div'), { coords: true, interactive: false });
   const steps = lesson.steps;
-  let i = 0, token = 0, solved = false, wrongCount = 0, state = null;
+  let i = 0, token = 0, solved = false, wrongCount = 0, state = null, flashTimer = null;
+  const tally = { wrong: 0, hints: 0 };
 
+  let stopLine = () => {}, lineNav = null;
   const title = h('div', { class: 'big' });
   const statusLine = h('div', { class: 'statusline' }, h('span', { class: 'sq' }), title);
   const dots = h('ol', { class: 'stepdots', 'aria-label': 'Passos da lição' }, steps.map((_, k) => h('li', { 'aria-label': 'Passo ' + (k + 1) })));
-  const text = h('p', { class: 'read lessontext' });
+  const tag = h('div', { class: 'steptag' });
+  const text = h('div', { class: 'read lessontext' });
   const feedback = h('div', { class: 'feedback', role: 'status' });
   const extra = h('div', { class: 'lineboxwrap' });
   const back = h('button', { class: 'btn', type: 'button' }, 'Voltar');
@@ -117,14 +171,25 @@ async function lessonPage(id) {
     if (strong) append(feedback, [h('strong', {}, strong), span ? h('span', {}, rich(span)) : null]);
   }
 
+  /** Hovering or clicking a square name in the text lights that square up. */
+  function flash(sq) {
+    clearTimeout(flashTimer);
+    board.setMarks({ ...(steps[i].marks || {}), [sq]: 'good' });
+    flashTimer = setTimeout(() => board.setMarks(steps[i].marks || {}), 1600);
+  }
+
   async function go(n) {
     const mine = ++token;
+    stopLine(); stopLine = () => {}; lineNav = null;
     i = n; solved = false; wrongCount = 0; state = null;
     const s = steps[i];
     [...dots.children].forEach((d, k) => { d.className = k < i ? 'past' : k === i ? 'now' : ''; });
     title.textContent = s.title || lesson.title;
+    const [label, tone] = KIND[s.kind] || KIND.show;
+    tag.textContent = '';
+    append(tag, [h('span', { class: 'kind ' + tone }, label), h('span', { class: 'faint' }, `Passo ${i + 1} de ${steps.length}`)]);
     text.textContent = '';
-    append(text, rich(s.text || ''));
+    append(text, prose(s.text || '', flash));
     say('', '');
     extra.textContent = '';
     for (const b of [hint, reveal, reset]) b.hidden = true;
@@ -144,7 +209,7 @@ async function lessonPage(id) {
         if (!r || mine !== token) return false;
         board.setPosition(r.fen, { moves: [[uci.slice(0, 2), uci.slice(2, 4)]] });
         board.setLastMove(uci.slice(0, 2), uci.slice(2, 4));
-        if (r.checkmate) say('good', 'Xeque-mate.', '');
+        if (r.checkmate) { say('good', 'Xeque-mate.', ''); board.checkmate(r.fen.split(' ')[1] === 'w' ? 'b' : 'w'); }
         else if (r.check) say('info', 'Xeque.', '');
         else say('', '');
         return true;
@@ -166,7 +231,7 @@ async function lessonPage(id) {
   async function attempt(s, { from, to, uci }, mine) {
     if (solved) return false;
     if (!s.answers.includes(uci)) {
-      wrongCount++;
+      wrongCount++; tally.wrong++;
       board.setMarks({ [to]: 'bad' }); setTimeout(() => board.setMarks({}), 700);
       say('bad', 'Esse não é o lance.', s.wrong_by[from + to] || s.wrong);
       if (wrongCount >= 2) reveal.classList.add('pulse');
@@ -179,6 +244,7 @@ async function lessonPage(id) {
     board.setLastMove(from, to);
     board.setInteractive(false);
     say('good', 'Isso.', s.ok);
+    if (s.brilliant) board.showBadge(to, 'brilliant', { celebrate: true });
     hint.hidden = reveal.hidden = true;
     if (s.reply) {
       await wait(550);
@@ -226,10 +292,12 @@ async function lessonPage(id) {
       board.setPosition(f.fen, { animate: true, moves: f.uci ? [[f.uci.slice(0, 2), f.uci.slice(2, 4)]] : [] });
       f.uci ? board.setLastMove(f.uci.slice(0, 2), f.uci.slice(2, 4)) : board.setLastMove(null);
       note.textContent = '';
-      append(note, rich(s.comments[k - 1] || (k === 0 ? 'Posição inicial. Use as setas para avançar.' : '')));
+      append(note, prose(s.comments[k - 1] || (k === 0 ? 'Posição inicial. Use as setas para avançar.' : ''), flash));
       [...list.children].forEach((c, n) => c.classList.toggle('on', n === k - 1));
       prev.disabled = k === 0; forth.disabled = k === s.frames.length - 1;
     };
+    const play = autoplay({ step: () => { k++; draw(); }, atEnd: () => k >= s.frames.length - 1, restart: () => { k = 0; draw(); } });
+    stopLine = play.stop;
     s.frames.slice(1).forEach((f, n) => {
       const b = h('button', { type: 'button', class: 'mv' }, (n % 2 === 0 ? Math.floor(n / 2) + 1 + '. ' : '') + f.san);
       b.addEventListener('click', () => { k = n + 1; draw(); });
@@ -237,12 +305,13 @@ async function lessonPage(id) {
     });
     prev.addEventListener('click', () => { if (k > 0) { k--; draw(); } });
     forth.addEventListener('click', () => { if (k < s.frames.length - 1) { k++; draw(); } });
-    extra.append(h('div', { class: 'lineboxbar' }, prev, forth), list, note);
+    extra.append(h('div', { class: 'lineboxbar' }, prev, forth, play), list, note);
+    lineNav = { prev, forth };
     board.setPosition(s.frames[0].fen, { animate: false });
     draw();
   }
 
-  hint.addEventListener('click', () => { const s = steps[i]; say('info', 'Dica', s.hint || 'Olhe as peças soltas e os xeques.'); });
+  hint.addEventListener('click', () => { tally.hints++; const s = steps[i]; say('info', 'Dica', s.hint || 'Olhe as peças soltas e os xeques.'); });
   reveal.addEventListener('click', async () => {
     const s = steps[i];
     const u = s.answers[0];
@@ -254,15 +323,43 @@ async function lessonPage(id) {
   next.addEventListener('click', () => {
     if (i < steps.length - 1) return go(i + 1);
     progress.mark('lessons', lesson.id);
-    location.hash = lesson.next ? '#/aprender/licao/' + lesson.next : '#/aprender';
+    complete();
   });
 
-  const el = h('section', { class: 'split' }, h('div', {}, statusLine, h('div', { class: 'stage noeval' }, board.host)),
-    h('div', { class: 'sheet' },
-      h('section', {}, h('a', { class: 'crumb', href: '#/aprender' }, 'Aprender'), h('h3', {}, lesson.title), dots),
-      h('section', {}, text, feedback, extra, h('div', { class: 'tools' }, back, hint, reveal, reset, next))));
+  /** End of the lesson: a short recap instead of jumping straight to the next one. */
+  function complete() {
+    token++; stopLine(); title.textContent = lesson.title;
+    board.setInteractive(false); board.setArrows([]); board.setMarks({});
+    const again = h('button', { class: 'btn', type: 'button' }, 'Refazer a lição');
+    again.addEventListener('click', () => { sheet.replaceChildren(...sheetParts); go(0); });
+    const hs = tally.hints, ws = tally.wrong;
+    sheet.replaceChildren(h('section', { class: 'complete' },
+      h('div', { class: 'seal', 'aria-hidden': 'true' }),
+      h('h3', {}, 'Lição concluída'), h('p', { class: 'read lead' }, lesson.title),
+      h('div', { class: 'statrow' }, h('div', {}, h('b', {}, String(steps.length)), h('span', {}, 'passos')),
+        h('div', {}, h('b', {}, String(ws)), h('span', {}, ws === 1 ? 'tentativa errada' : 'tentativas erradas')),
+        h('div', {}, h('b', {}, String(hs)), h('span', {}, hs === 1 ? 'dica usada' : 'dicas usadas'))),
+      h('p', { class: 'read' }, ws + hs === 0 ? 'Sem tropeços. Siga para a próxima.' : 'Errar faz parte: refazer a lição fixa melhor o que ficou confuso.'),
+      h('div', { class: 'tools' }, again, h('a', { class: 'btn', href: '#/aprender' }, 'Todas as lições'),
+        lesson.next ? h('a', { class: 'btn primary', href: '#/aprender/licao/' + lesson.next }, 'Próxima lição') : null)));
+  }
+
+  const keys = (e) => {
+    if (e.target.closest('input,textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (lineNav && e.key === 'ArrowRight') { lineNav.forth.click(); return; }
+    if (lineNav && e.key === 'ArrowLeft') { lineNav.prev.click(); return; }
+    if (e.key === 'Enter' && !next.disabled && e.target === document.body) { e.preventDefault(); next.click(); }
+    if ((e.key === 'h' || e.key === 'H') && !hint.hidden) hint.click();
+  };
+  window.addEventListener('keydown', keys);
+
+  const sheetParts = [
+    h('section', {}, h('a', { class: 'crumb', href: '#/aprender' }, 'Aprender'), h('h3', {}, lesson.title), dots),
+    h('section', {}, tag, text, feedback, extra, h('div', { class: 'tools' }, back, hint, reveal, reset, next))];
+  const sheet = h('div', { class: 'sheet' }, ...sheetParts);
+  const el = h('section', { class: 'split' }, h('div', {}, statusLine, h('div', { class: 'stage noeval' }, board.host)), sheet);
   go(0);
-  return { el, title: lesson.title, destroy() { token++; board.destroy(); } };
+  return { el, title: lesson.title, destroy() { token++; stopLine(); clearTimeout(flashTimer); window.removeEventListener('keydown', keys); board.destroy(); } };
 }
 
 // ================= opening =================
@@ -273,17 +370,24 @@ async function openingPage(id) {
 
   const title = h('div', { class: 'big' }, o.name);
   const statusLine = h('div', { class: 'statusline' }, h('span', { class: 'sq' }), title,
-    h('span', { class: 'chip cobalt', style: { marginLeft: 'auto' } }, `${sideLabel[o.side]} · ${o.eco}`.replace(' · ', ', ')));
+    h('span', { class: 'chip cobalt', style: { marginLeft: 'auto' } }, `${SIDE[o.side]} · ${o.eco}`.replace(' · ', ', ')));
   const list = h('div', { class: 'moveline' });
   const note = h('p', { class: 'read linenote' });
   const feedback = h('div', { class: 'feedback', role: 'status' });
   const prev = h('button', { class: 'btn', type: 'button', 'aria-label': 'Lance anterior' }, '‹');
   const forth = h('button', { class: 'btn', type: 'button', 'aria-label': 'Próximo lance' }, '›');
+  const play = autoplay({ step: () => { k++; draw(); }, atEnd: () => k >= frames.length - 1, restart: () => { k = 0; draw(false); } });
   const train = h('button', { class: 'btn primary', type: 'button' }, 'Treinar esta abertura');
   const trapBtn = h('button', { class: 'btn', type: 'button' }, 'Ver a armadilha');
   const lineBtn = h('button', { class: 'btn', type: 'button' }, 'Linha principal');
   lineBtn.hidden = true;
 
+  let flashTimer = null;
+  function flash(sq) {
+    clearTimeout(flashTimer);
+    board.setMarks({ [sq]: 'good' });
+    flashTimer = setTimeout(() => board.setMarks({}), 1600);
+  }
   const say = (kind, strong, span) => { feedback.className = 'feedback ' + kind; feedback.textContent = ''; if (strong) append(feedback, [h('strong', {}, strong), span ? h('span', {}, span) : null]); };
   const mv = (f) => f.uci && [[f.uci.slice(0, 2), f.uci.slice(2, 4)]];
 
@@ -301,14 +405,14 @@ async function openingPage(id) {
     f.uci ? board.setLastMove(f.uci.slice(0, 2), f.uci.slice(2, 4)) : board.setLastMove(null);
     if (mode !== 'train') {
       note.textContent = '';
-      append(note, rich(mode === 'trap' ? (k === frames.length - 1 ? o.trap.text : '') : (o.comments[k - 1] || 'Posição inicial. Use as setas para avançar.')));
+      append(note, prose(mode === 'trap' ? (k === frames.length - 1 ? o.trap.text : '') : (o.comments[k - 1] || 'Posição inicial. Use as setas para avançar.'), flash));
     }
     [...list.children].forEach((c, n) => c.classList.toggle('on', n === k - 1));
     prev.disabled = k === 0 || mode === 'train'; forth.disabled = k === frames.length - 1 || mode === 'train';
   }
 
   function setMode(m) {
-    mode = m; token++; k = 0;
+    mode = m; token++; k = 0; play.stop();
     frames = m === 'trap' ? o.trap.frames : o.frames;
     board.setInteractive(false);
     train.textContent = m === 'train' ? 'Parar treino' : 'Treinar esta abertura';
@@ -368,14 +472,14 @@ async function openingPage(id) {
   const keys = (e) => { if (mode === 'train' || e.target.closest('input,textarea')) return; if (e.key === 'ArrowLeft') prev.click(); if (e.key === 'ArrowRight') forth.click(); };
   window.addEventListener('keydown', keys);
 
-  const plan = (who, t) => h('div', {}, h('h4', {}, who), h('p', { class: 'read' }, t));
+  const plan = (who, t) => h('div', { class: 'plan' }, h('h4', {}, who), h('div', { class: 'read' }, prose(t, flash)));
   const el = h('section', { class: 'split' }, h('div', {}, statusLine, h('div', { class: 'stage noeval' }, board.host)),
     h('div', { class: 'sheet' },
-      h('section', {}, h('a', { class: 'crumb', href: '#/aprender' }, 'Aprender'), h('h3', {}, o.name), h('p', { class: 'read' }, o.idea)),
-      h('section', {}, h('div', { class: 'lineboxbar' }, prev, forth, h('span', { class: 'faint' }, 'ou use as setas do teclado')), list, note, feedback,
+      h('section', {}, h('a', { class: 'crumb', href: '#/aprender' }, 'Aprender'), h('h3', {}, o.name), h('div', { class: 'read' }, prose(o.idea, flash))),
+      h('section', {}, h('div', { class: 'lineboxbar' }, prev, forth, play, h('span', { class: 'faint' }, 'ou use as setas do teclado')), list, note, feedback,
         h('div', { class: 'tools' }, train, trapBtn, lineBtn)),
       h('section', { class: 'plans' }, h('h4', {}, 'Planos'), ...Object.entries(o.plans).map(([w, t]) => plan(w, t))),
       h('section', {}, h('h4', {}, 'Erros comuns'), h('ul', { class: 'read bullets' }, o.mistakes.map((m) => h('li', {}, m))))));
   drawList(); draw(false);
-  return { el, title: o.name, destroy() { token++; window.removeEventListener('keydown', keys); board.destroy(); } };
+  return { el, title: o.name, destroy() { token++; play.stop(); clearTimeout(flashTimer); window.removeEventListener('keydown', keys); board.destroy(); } };
 }

@@ -8,7 +8,8 @@ import time
 
 import numpy as np
 
-from . import config, vision
+from .. import config
+from . import vision
 
 DATASET_DIR = config.ROOT / "dataset"
 

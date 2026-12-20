@@ -19,7 +19,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import book, config
+from .theory import book
+from . import config
 
 ENGINE_DIR = config.ROOT / "engine"
 STOCKFISH_DIR = ENGINE_DIR / "stockfish"

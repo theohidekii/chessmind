@@ -5,7 +5,8 @@ import zipfile
 
 import pytest
 
-from chessmind import book, installer, setup_check
+from chessmind.theory import book
+from chessmind import installer, setup_check
 
 
 class FakeResponse(io.BytesIO):
@@ -156,7 +157,8 @@ def test_get_syzygy_downloads_skips_complete_files_and_rejects_wrong_sizes(tmp_p
 
 # ---------------- setup check ----------------
 def test_setup_check_reports_required_and_optional_items(tmp_path, monkeypatch):
-    from chessmind import config, pwsource
+    from chessmind import config
+    from chessmind.bot import pwsource
     monkeypatch.setattr(pwsource, "CHROME_PATHS", [str(tmp_path / "chrome.exe")])
     monkeypatch.setattr(config, "find_stockfish", lambda: (_ for _ in ()).throw(FileNotFoundError()))
     monkeypatch.setattr(book, "ECO_BOOK", tmp_path / "eco.bin")

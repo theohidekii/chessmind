@@ -5,7 +5,7 @@ import chess
 import chess.engine
 import chess.syzygy
 
-from .config import ROOT, find_stockfish
+from ..config import ROOT, find_stockfish
 
 PONDER_MIN_DEPTH = 14
 SYZYGY_DIR = ROOT / "engine" / "syzygy"

@@ -1,4 +1,6 @@
-// Evaluation and grade formatting shared by the pages.
+// Evaluation and grade formatting, plus small constants shared by the pages.
+export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+export const SIDE = { white: 'Brancas', black: 'Pretas' };
 export function parseEval(text) {
   const t = String(text ?? '').trim();
   if (t === 'TB+') return { pawns: 10, label: 'Vitória', kind: 'pos', mate: false, tb: true };
@@ -24,6 +26,8 @@ export function shortLabel(e) {
 export function frac(pawns) { return 1 / (1 + Math.exp(-pawns / 1.6)); }
 
 export const GRADES = {
+  brilliant: { label: 'Brilhante', tone: 'teal' },
+  great: { label: 'Ótimo', tone: 'cobalt' },
   best: { label: 'Melhor', tone: 'mata' },
   excellent: { label: 'Excelente', tone: 'mata' },
   good: { label: 'Bom', tone: 'cobalt' },
@@ -41,3 +45,15 @@ export const OUTCOMES = {
 export function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
 export function sideName(turn) { return turn === 'w' ? 'brancas' : 'pretas'; }
+
+/** The mark drawn on the board for a graded move, and the words of the callout that announces it. */
+export const BADGES = {
+  brilliant: { color: '#139a94', glyph: '!!', say: 'Brilhante!', big: true },
+  great: { color: '#4a82d4', glyph: '!', say: 'Ótimo!', big: true },
+  best: { color: '#2c8a5b', glyph: '★', say: 'Melhor lance' },
+  excellent: { color: '#4aa56e', glyph: '✓', say: 'Excelente' },
+  good: { color: '#86b255', glyph: '✓', say: 'Bom' },
+  inaccuracy: { color: '#e0a81a', glyph: '?!', say: 'Imprecisão' },
+  mistake: { color: '#e8892b', glyph: '?', say: 'Erro', big: true },
+  blunder: { color: '#c8402b', glyph: '??', say: 'Gafe', big: true },
+};

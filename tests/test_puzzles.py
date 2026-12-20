@@ -4,7 +4,7 @@ import json
 import chess
 import pytest
 
-from chessmind import puzzles as pz
+from chessmind.study import puzzles as pz
 from chessmind.web.controller import Controller
 from chessmind.web.routes import build_router
 from chessmind.web.server import WebApp

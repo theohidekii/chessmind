@@ -3,8 +3,8 @@ import json
 import chess
 import pytest
 
-from chessmind import strength
-from chessmind.strength import (DEFAULT_START, MAX_ELO, MIN_ELO, MID_MAX_BUMPS, START_MARGIN, STEP_DRAW,
+from chessmind.bot import strength
+from chessmind.bot.strength import (DEFAULT_START, MAX_ELO, MIN_ELO, MID_MAX_BUMPS, START_MARGIN, STEP_DRAW,
                                 STEP_LOSS, STEP_MID, StrengthManager)
 
 NORA = {"name": "Nora", "rating": 2200}

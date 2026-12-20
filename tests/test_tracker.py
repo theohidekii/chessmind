@@ -1,6 +1,6 @@
 import chess
 
-from chessmind.tracker import Tracker, board_from_moves, placement_of
+from chessmind.bot.tracker import Tracker, board_from_moves, placement_of
 
 
 def mid_game(san_moves):

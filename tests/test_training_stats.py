@@ -3,8 +3,9 @@ import json
 import chess
 import pytest
 
-from chessmind import explain, stats, training
-from chessmind.training import Exercise, Progress, check_answer, load_exercises
+from chessmind.study import explain
+from chessmind.analysis import stats, training
+from chessmind.analysis.training import Exercise, Progress, check_answer, load_exercises
 
 
 def make_game(date, moves, summary_extra=None):

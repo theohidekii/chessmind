@@ -10,9 +10,11 @@ from pathlib import Path
 
 import chess
 
-from . import config, themes, training
+from .. import config
+from . import themes
+from ..analysis import training
 
-DATA = Path(__file__).resolve().parent / "data" / "puzzles.json"
+DATA = config.ROOT / "chessmind" / "data" / "puzzles.json"
 PROGRESS = config.ROOT / "training" / "puzzles.json"
 BOX_SECONDS = [600, 86400, 3 * 86400, 7 * 86400, 21 * 86400]
 MISTAKE_PREFIX = "m-"
@@ -183,6 +185,8 @@ class PuzzleBank:
                 out["reply_san"] = after.san(chess.Move.from_uci(reply))
                 after.push_uci(reply)
             out["fen"] = after.fen()
+            if out["done"]:
+                out["explanation"] = themes.explain_solution(p["fen"], p["solution"][:step + 2] if mate_alt else p["solution"], p["themes"])
         return out
 
     def hint(self, pid, step):
@@ -208,7 +212,7 @@ class PuzzleBank:
             san = board.san(move)
             board.push(move)
             out.append({"uci": uci, "san": san, "fen": board.fen(), "solver": (step + len(out)) % 2 == 0})
-        return {"moves": out}
+        return {"moves": out, "explanation": themes.explain_solution(p["fen"], p["solution"], p["themes"])}
 
     def record(self, pid, solved, hints=0, tries=1):
         p = self.puzzles.get(pid)

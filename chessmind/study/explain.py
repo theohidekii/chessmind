@@ -12,7 +12,7 @@ import os
 import threading
 import time
 
-from . import config
+from .. import config
 
 MODEL = os.environ.get("CHESSMIND_EXPLAIN_MODEL", "claude-haiku-4-5-20251001")
 CACHE_PATH = config.ROOT / "cache" / "explain.json"

@@ -154,6 +154,14 @@ def test_practice_reply_returns_a_legal_engine_move(web):
     assert web.call("POST", "/api/practice/reply", {"fen": mate})[0] == 409
 
 
+@pytest.mark.skipif(not HAS_ENGINE, reason="Stockfish nao encontrado")
+def test_practice_eval_is_always_from_whites_point_of_view(web):
+    white_up = "4k3/8/8/8/8/8/Q7/4K3 w - - 0 1"                 # White has an extra queen
+    as_white = web.call("POST", "/api/practice/eval", {"fen": white_up})[1]["pawns"]
+    as_black = web.call("POST", "/api/practice/eval", {"fen": white_up.replace(" w ", " b ")})[1]["pawns"]
+    assert as_white > 3 and as_black > 3
+
+
 def test_runner_messages_update_the_shared_state(web):
     ctrl = web.app.controller
     ctrl.q.put(("status", "Sua vez."))
@@ -177,7 +185,7 @@ def test_runner_messages_update_the_shared_state(web):
 # ---------- learn and games ----------
 def test_learn_api(web):
     s, idx = web.call("GET", "/api/learn/index")
-    assert s == 200 and len(idx["tracks"]) == 4 and len(idx["openings"]) >= 12
+    assert s == 200 and len(idx["tracks"]) == 5 and len(idx["openings"]) >= 12
     s, lesson = web.call("GET", "/api/learn/lesson/sufocado")
     assert s == 200 and lesson["steps"][0]["fen"] and lesson["track"] == "taticas"
     assert web.call("GET", "/api/learn/lesson/nao-existe")[0] == 404
@@ -187,7 +195,7 @@ def test_learn_api(web):
 
 
 def test_games_api(web, tmp_path, monkeypatch):
-    from chessmind import review
+    from chessmind.analysis import review
     monkeypatch.setattr(review, "GAMES_DIR", tmp_path)
     assert web.call("GET", "/api/games") [1]["games"] == []
     fen0 = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
@@ -204,3 +212,28 @@ def test_games_api(web, tmp_path, monkeypatch):
     assert g["frames"][1]["grade"]["label"] == "best" and g["frames"][2]["grade"] is None
     assert web.call("GET", "/api/games/20260101-999999")[0] == 404
     assert web.call("GET", "/api/games/..%2F..%2Fsettings")[0] == 404
+
+
+def test_weakness_endpoint(web, tmp_path, monkeypatch):
+    from chessmind.analysis import review
+    monkeypatch.setattr(review, "GAMES_DIR", tmp_path)
+    assert web.call("GET", "/api/weakness")[1]["weaknesses"] == []
+    fork = "r3k3/8/8/3N4/8/8/PPP5/4K3 w - - 0 1"
+    moves = [{"number": "10.", "san": "Nb4", "best_san": "Nc7+", "ev_best": 5.0, "ev_played": 0.2, "loss": 30.0,
+              "label": "blunder", "fen_before": fork, "line": []}] * 4 + [
+            {"number": "5.", "san": "Kd2", "best_san": "Kd2", "ev_best": 0, "ev_played": 0, "loss": 0.0,
+             "label": "best", "fen_before": fork.replace("d5", "d6"), "line": []}] * 12
+    for i in (1, 2):
+        stamp = f"2026010{i}-101010"
+        (tmp_path / f"{stamp}.json").write_text(json.dumps({"date": stamp, "summary": {"moves": 16}, "moves": moves}))
+    s, r = web.call("GET", "/api/weakness")
+    assert s == 200 and r["games"] == 2 and r["weaknesses"] and r["weaknesses"][0]["lessons"][0]["title"]
+
+
+def test_repertoire_endpoints(web):
+    code, body = web.call("GET", "/api/repertoire")
+    assert code == 200 and len(body["items"]) >= 6
+    assert {"id", "name", "side", "lines", "fen"} <= set(body["items"][0])
+    code, one = web.call("GET", "/api/repertoire/caro-kann")
+    assert code == 200 and one["side"] == "black" and one["tree"]["kids"][0]["san"] == "e4"
+    assert web.call("GET", "/api/repertoire/nao-existe")[0] == 404

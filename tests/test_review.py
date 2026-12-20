@@ -2,9 +2,9 @@ import json
 
 import chess
 
-from chessmind import review
-from chessmind.openings import opening_name
-from chessmind.review import GameReview, classify, move_accuracy, win_percent
+from chessmind.analysis import review
+from chessmind.theory.openings import opening_name
+from chessmind.analysis.review import GameReview, classify, move_accuracy, win_percent
 
 
 class FakeCoach:
@@ -100,7 +100,7 @@ def test_opening_names_pick_most_specific():
 
 
 def test_explain_prompt_and_availability(monkeypatch):
-    from chessmind import explain
+    from chessmind.study import explain
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     ok, why = explain.available()
     assert not ok and "ANTHROPIC_API_KEY" in why
@@ -109,7 +109,7 @@ def test_explain_prompt_and_availability(monkeypatch):
 
 
 def test_opening_uses_full_eco_table_when_installed(tmp_path, monkeypatch):
-    from chessmind import book, openings
+    from chessmind.theory import book, openings
     d = tmp_path / "eco"
     d.mkdir()
     (d / "a.tsv").write_text(
@@ -127,7 +127,7 @@ def test_opening_uses_full_eco_table_when_installed(tmp_path, monkeypatch):
 
 
 def test_parse_opponent_and_infer_outcome():
-    from chessmind.review import infer_outcome, outcome_from_result, parse_opponent
+    from chessmind.analysis.review import infer_outcome, outcome_from_result, parse_opponent
     assert parse_opponent("Nora (2200) 5:41") == {"name": "Nora", "rating": 2200}
     assert parse_opponent("  ") is None and parse_opponent("Stockfish")["rating"] is None
     assert infer_outcome("Você ganhou! por xeque-mate") == "win"
@@ -154,5 +154,5 @@ def test_summary_includes_opponent_and_outcome(tmp_path, monkeypatch):
 
 
 def test_tablebase_eval_texts_map_to_pawns():
-    from chessmind.timing import ev_to_pawns
+    from chessmind.analysis.review import ev_to_pawns
     assert ev_to_pawns("TB+") == 10 and ev_to_pawns("TB=") == 0 and ev_to_pawns("TB-") == -10

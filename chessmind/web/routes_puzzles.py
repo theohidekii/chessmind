@@ -1,6 +1,35 @@
 """Puzzle API: choose a puzzle, check moves, hints, solution, results."""
-from .. import puzzles as pz
+import chess
+
+from ..study import puzzles as pz
+from ..study import themes
 from .chessapi import ApiError
+
+
+def refute(ctx, bank, pid, step, uci):
+    """Why a wrong move fails: the opponent's best reply to it (needs Stockfish; None when unavailable)."""
+    try:
+        puzzle = bank.get(pid)
+        board = chess.Board(puzzle["fen"])
+        for m in puzzle["solution"][:step]:
+            board.push_uci(m)
+        move = chess.Move.from_uci(uci)
+        if move.promotion is None and board.piece_type_at(move.from_square) == chess.PAWN and chess.square_rank(move.to_square) in (0, 7):
+            move.promotion = chess.QUEEN
+        san = board.san(move)
+        board.push(move)
+        if board.is_game_over():
+            return None
+        reply = ctx.practice.reply(board.fen())
+        gain = themes.VALUES.get(chess.Board(board.fen()).piece_type_at(chess.Move.from_uci(reply["uci"]).to_square), 0)
+        text = f"Depois de {san}, o adversário responde {reply['san']}."
+        if reply.get("checkmate"):
+            text = f"Depois de {san}, o adversário dá mate com {reply['san']}."
+        elif gain:
+            text += " Você perde material."
+        return text
+    except Exception:
+        return None
 
 
 def register(router):
@@ -39,7 +68,10 @@ def register(router):
         pid = d.get("id", "")
         if pid.startswith(pz.MISTAKE_PREFIX):
             return wrap(lambda: mistakes.check(pid, d.get("uci", "")))
-        return wrap(lambda: bank.check(pid, int(d.get("step", 0)), d.get("uci", "")))
+        res = wrap(lambda: bank.check(pid, int(d.get("step", 0)), d.get("uci", "")))
+        if not res["correct"]:
+            res["refutation"] = refute(req.ctx, bank, pid, int(d.get("step", 0)), d.get("uci", ""))
+        return res
 
     @router.post("/api/puzzles/hint")
     def hint(req):

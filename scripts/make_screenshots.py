@@ -21,8 +21,9 @@ import chess  # noqa: E402
 import chess.pgn  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-from chessmind import puzzles, review  # noqa: E402
-from chessmind.pwsource import CHROME_PATHS  # noqa: E402
+from chessmind.study import puzzles
+from chessmind import review  # noqa: E402
+from chessmind.bot.pwsource import CHROME_PATHS  # noqa: E402
 from chessmind.web.controller import Controller  # noqa: E402
 from chessmind.web.routes import build_router  # noqa: E402
 from chessmind.web.server import WebApp  # noqa: E402
@@ -49,8 +50,10 @@ def write_sample_games(folder):
     game = chess.pgn.Game()
     game.headers.update(Event="ChessMind", Date="2026.01.12", White="?", Black="Bot A")
     node = game
-    for san in ITALIAN:
+    evals = [0.2, 0.2, 0.3, 0.2, 0.3, 0.3, 0.4, 0.3, 0.35, 0.3, 0.4, 0.4, 0.5, 0.4, 0.5, 0.5, 0.45, 0.55, 0.6, 0.6]
+    for i, san in enumerate(ITALIAN):
         node = node.add_variation(board.parse_san(san))
+        node.comment = f"[%eval {evals[i]}]"
         board.push(node.move)
     stamp = "20260112-201500"
     worst = [m for m in moves if m["label"] == "inaccuracy"]
@@ -111,7 +114,7 @@ def main():
 
             coach_messages(ctrl)
             shot("main.png", "jogar", ".moves li", settle=1.6)
-            shot("puzzles.png", "puzzles", "[data-state=ready]", settle=1.2)
+            shot("puzzles.png", "puzzles", ".pr-side.lobby", settle=1.4)
             shot("learn.png", "aprender", ".trackrow", settle=1.2)
 
             def to_move_eight():
@@ -120,6 +123,8 @@ def main():
                     time.sleep(0.12)
             shot("opening.png", "aprender/abertura/italiana", ".moveline .mv", settle=1.0, after=to_move_eight)
             shot("games.png", "partidas", ".gamerow", settle=1.0)
+            shot("profile.png", "perfil", ".profile .wk-card, .profile .statrow", settle=1.2)
+            shot("repertoire.png", "aberturas", ".rep-card", settle=0.8)
 
             def to_critical():
                 page.locator(".sheet .tools button").first.click()

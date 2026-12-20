@@ -2,8 +2,8 @@
 import chess
 import pytest
 
-from chessmind.learn import content
-from chessmind.learn.openings import OPENINGS
+from chessmind.study.learn import content
+from chessmind.study.learn.openings import OPENINGS
 
 
 def _steps():
@@ -62,4 +62,22 @@ def test_opening_lines_are_legal_and_commented(o):
 
 def test_index_shape():
     idx = content.index()
-    assert len(idx["tracks"]) == 4 and len(idx["openings"]) >= 12 and len(idx["glossary"]) >= 20
+    assert len(idx["tracks"]) == 5 and len(idx["openings"]) >= 12 and len(idx["glossary"]) >= 20
+
+
+def test_brilliant_lessons_really_are_brilliant():
+    """The engine that grades your games must agree that each sacrifice taught here is brilliant."""
+    from chessmind.web.chessapi import PracticeEngine
+    from chessmind.study.learn import track_brilliant
+    gems = [s for l in track_brilliant.TRACK["lessons"] for s in l["steps"] if s.get("brilliant")]
+    assert len(gems) >= 4
+    engine = PracticeEngine()
+    try:
+        for s in gems:
+            assert engine.grade(s["fen"], s["answers"][0], 0.6)["label"] == "brilliant", s["title"]
+    except Exception as e:
+        if "Stockfish" in str(e):
+            pytest.skip("Stockfish not installed")
+        raise
+    finally:
+        engine.close()

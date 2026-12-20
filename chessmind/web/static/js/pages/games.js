@@ -3,75 +3,45 @@ import { h, append } from '../dom.js';
 import { api } from '../api.js';
 import { Board } from '../board.js';
 import { guard, infoDialog } from '../ui.js';
-import { GRADES, OUTCOMES, plural } from '../format.js';
-
-const NS = 'http://www.w3.org/2000/svg';
-const svg = (tag, attrs = {}, ...kids) => {
-  const n = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-  for (const kid of kids) n.append(kid);
-  return n;
-};
-const pct = (n, d) => (d ? Math.round((100 * n) / d) + '%' : '—');
+import { GRADES, OUTCOMES, plural, parseEval, shortLabel } from '../format.js';
+import { evalBar } from '../evalbar.js';
+import { chesscomPanel } from './chesscom.js';
+import { store } from '../store.js';
 
 export async function render(params = []) {
   return params[0] ? replay(params[0]) : home();
 }
 
-// ---------- accuracy over time ----------
-function trendChart(points) {
-  const W = 560, H = 150, pad = { l: 34, r: 10, t: 10, b: 22 };
-  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'trend', role: 'img',
-    'aria-label': `Precisão das últimas ${points.length} partidas, de ${points[0][1]}% a ${points[points.length - 1][1]}%` });
-  const x = (i) => pad.l + (points.length === 1 ? (W - pad.l - pad.r) / 2 : (i * (W - pad.l - pad.r)) / (points.length - 1));
-  const y = (v) => pad.t + ((100 - v) / 100) * (H - pad.t - pad.b);
-  for (const v of [0, 50, 100]) {
-    root.append(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: 'grid' }));
-    const t = svg('text', { x: pad.l - 6, y: y(v) + 4, class: 'tick', 'text-anchor': 'end' }); t.textContent = v;
-    root.append(t);
-  }
-  root.append(svg('polyline', { points: points.map((p, i) => `${x(i)},${y(p[1])}`).join(' '), class: 'line' }));
-  points.forEach((p, i) => root.append(svg('circle', { cx: x(i), cy: y(p[1]), r: 4, class: 'pt' }, Object.assign(svg('title'), { textContent: `${p[1]}%` }))));
-  return root;
-}
-
-function table(rows, head) {
-  return h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, head.map((t) => h('th', {}, t)))),
-    h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c))))));
-}
-
 async function home() {
   const { games, stats } = await api.get('/api/games');
   if (!games.length) {
-    return { title: 'Partidas', destroy() {}, el: h('div', { class: 'learn' },
+    let cc;
+    const navigate = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
+    return { title: 'Partidas', el: h('div', { class: 'learn' },
       h('header', { class: 'learnhead' }, h('h1', {}, 'Partidas'),
         h('p', { class: 'read' }, 'Ainda não há partidas salvas. Quando o Coach ou o piloto automático acompanhar uma partida até o fim, ela aparece aqui com a análise de cada lance.'),
-        h('a', { class: 'btn primary', href: '#/jogar' }, 'Ir para Jogar'))) };
+        h('a', { class: 'btn primary', href: '#/jogar' }, 'Ir para Jogar')), (cc = chesscomPanel(() => navigate())))
+      , destroy() { cc.destroy(); } };
   }
   const t = stats.total;
-  const cell = (n, label) => h('div', {}, h('b', {}, String(n)), h('span', {}, label));
   const rows = games.map((g) => {
     const o = OUTCOMES[g.outcome];
     return h('a', { class: 'gamerow', href: '#/partidas/' + g.id },
       h('span', { class: 'when' }, g.when),
-      h('span', { class: 'who' }, g.opponent?.name || 'Adversário desconhecido', g.opponent?.rating ? h('span', { class: 'faint' }, ' ' + g.opponent.rating) : null),
+      h('span', { class: 'who' }, g.opponent?.name || 'Adversário desconhecido', g.opponent?.rating ? h('span', { class: 'faint' }, ' ' + g.opponent.rating) : null, g.site ? h('span', { class: 'chip src' }, g.site) : null),
       h('span', { class: 'opn' }, g.opening || ''),
       h('span', { class: 'acc' }, g.accuracy == null ? '—' : g.accuracy + '%'),
       o ? h('span', { class: 'chip ' + o.tone }, o.label) : h('span', { class: 'chip' }, 'Sem resultado'));
   });
+  const cc = chesscomPanel(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+  const live = store.state?.running ? h('a', { class: 'livebanner', href: '#/jogar' }, h('span', { class: 'dot' }), 'O coach está acompanhando uma partida ao vivo agora. Abrir em Jogar') : null;
   const el = h('div', { class: 'learn' },
+    live,
     h('header', { class: 'learnhead' }, h('h1', {}, 'Partidas'),
       h('p', { class: 'read' }, `${plural(t.games, 'partida salva', 'partidas salvas')}. Abra uma para rever cada lance com a nota do motor.`)),
-    h('section', { class: 'gsum' },
-      h('div', { class: 'statrow wide' }, cell(t.win, 'vitórias'), cell(t.draw, 'empates'), cell(t.loss, 'derrotas'),
-        cell(t.accuracy == null ? '—' : t.accuracy + '%', 'precisão média')),
-      stats.trend.length > 1 ? h('div', {}, h('h4', {}, 'Precisão por partida'), trendChart(stats.trend)) : null,
-      h('p', { class: 'read' }, `Nos lances que você jogou: ${plural(stats.errors.inaccuracy, 'imprecisão', 'imprecisões')}, ${plural(stats.errors.mistake, 'erro', 'erros')} e ${plural(stats.errors.blunder, 'gafe', 'gafes')}.`)),
-    h('section', { class: 'gamelist' }, h('h2', {}, 'Todas as partidas'), rows),
-    h('section', { class: 'gtables' },
-      h('div', {}, h('h4', {}, 'Por adversário'), table(stats.opponents.slice(0, 8).map((r) => [r.name + (r.rating ? ' (' + r.rating + ')' : ''), `${r.win}-${r.draw}-${r.loss}`, r.accuracy == null ? '—' : r.accuracy + '%']), ['Adversário', 'V-E-D', 'Precisão'])),
-      h('div', {}, h('h4', {}, 'Por abertura'), table(stats.openings.slice(0, 8).map((r) => [r.name, pct(r.win, r.games), r.accuracy == null ? '—' : r.accuracy + '%']), ['Abertura', 'Vitórias', 'Precisão']))));
-  return { el, title: 'Partidas', destroy() {} };
+    cc,
+    h('section', { class: 'gamelist' }, h('h2', {}, 'Todas as partidas'), rows));
+  return { el, title: 'Partidas', destroy() { cc.destroy(); } };
 }
 
 // ---------- replay ----------
@@ -87,6 +57,19 @@ async function replay(id) {
   const prev = h('button', { class: 'btn', type: 'button', 'aria-label': 'Lance anterior' }, '‹');
   const forth = h('button', { class: 'btn', type: 'button', 'aria-label': 'Próximo lance' }, '›');
   const title = h('div', { class: 'big' }, s.opponent?.name ? 'Contra ' + s.opponent.name : 'Partida');
+  const bar = evalBar();
+  const adv = h('span', { class: 'advantage' });
+  let lastEval = '0.00';
+
+  /** The advantage counter: bar + a plain sentence ("Brancas +1.20", "Equilibrado", "Mate em 3 para as pretas"). */
+  function showAdvantage(text) {
+    if (text) lastEval = text;                 // moves without a saved evaluation keep the previous one
+    const e = parseEval(lastEval);
+    bar.set(e.mate ? e.pawns : e.pawns, board.opts.flipped, shortLabel(e));
+    adv.className = 'advantage ' + (Math.abs(e.pawns) < 0.3 && !e.mate ? 'zero' : e.pawns > 0 ? 'white' : 'black');
+    adv.textContent = e.mate ? `${e.label} para as ${e.pawns > 0 ? 'brancas' : 'pretas'}`
+      : Math.abs(e.pawns) < 0.3 ? 'Equilibrado' : `${e.pawns > 0 ? 'Brancas' : 'Pretas'} ${e.label.replace(/^[+-]/, '+')}`;
+  }
   const o = OUTCOMES[s.outcome];
 
   function draw() {
@@ -96,7 +79,10 @@ async function replay(id) {
     [...list.children].forEach((c, n) => c.classList.toggle('on', n === k - 1));
     list.children[k - 1]?.scrollIntoView({ block: 'nearest' });
     prev.disabled = k === 0; forth.disabled = k === frames.length - 1;
+    showAdvantage(f.eval);
     showGrade(f.grade);
+    if (f.grade && f.uci) board.showBadge(f.uci.slice(2, 4), f.grade.label, { celebrate: true });
+    if (f.san?.endsWith('#')) board.checkmate(f.fen.split(' ')[1] === 'w' ? 'b' : 'w');
   }
 
   function showGrade(m) {
@@ -135,8 +121,8 @@ async function replay(id) {
     b.addEventListener('click', () => { if (at > 0) { k = at; draw(); } });
     return b;
   });
-  const el = h('section', { class: 'split' }, h('div', {}, h('div', { class: 'statusline' }, h('span', { class: 'sq' }), title,
-      o ? h('span', { class: 'chip ' + o.tone, style: { marginLeft: 'auto' } }, o.label) : null), h('div', { class: 'stage noeval' }, board.host)),
+  const el = h('section', { class: 'split' }, h('div', {}, h('div', { class: 'statusline' }, h('span', { class: 'sq' }), title, adv,
+      o ? h('span', { class: 'chip ' + o.tone, style: { marginLeft: 'auto' } }, o.label) : null), h('div', { class: 'stage' }, bar, board.host)),
     h('div', { class: 'sheet' },
       h('section', {}, h('a', { class: 'crumb', href: '#/partidas' }, 'Partidas'), h('h3', {}, g.when + (s.opening ? ', ' + s.opening : '')),
         h('div', { class: 'statrow' }, h('div', {}, h('b', {}, s.accuracy == null ? '—' : s.accuracy + '%'), h('span', {}, 'precisão')),
@@ -145,6 +131,7 @@ async function replay(id) {
       frames.length ? h('section', {}, h('div', { class: 'lineboxbar' }, prev, forth), list, detail) :
         h('section', {}, h('p', { class: 'faint' }, 'Esta partida não tem o registro completo dos lances, só a análise dos seus.')),
       worst.length ? h('section', {}, h('h4', {}, 'Momentos críticos'), h('div', { class: 'tools', style: { marginTop: 0 } }, worst)) : null));
+  showAdvantage('0.00');
   if (frames.length) draw(); else board.setPosition('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', { animate: false });
   return { el, title: 'Partida', destroy() { window.removeEventListener('keydown', keys); board.destroy(); } };
 }

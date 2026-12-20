@@ -1,7 +1,8 @@
 """Core API routes: live state, coach controls, settings, installation, chess helpers."""
 from dataclasses import asdict
 
-from .. import explain, setup_check
+from ..study import explain
+from .. import setup_check
 from . import chessapi
 from .chessapi import ApiError
 
@@ -88,6 +89,17 @@ def register(router):
     def line(req):
         d = req.json()
         return {"moves": chessapi.play_line(d.get("fen", ""), list(d.get("sans", [])))}
+
+    @router.post("/api/practice/eval")
+    def practice_eval(req):
+        fen = req.json().get("fen", "")
+        pawns = req.ctx.practice.evaluate(fen)                 # from the side to move
+        return {"pawns": round(pawns if chessapi.board_from(fen).turn else -pawns, 2)}     # White's point of view
+
+    @router.post("/api/practice/grade")
+    def practice_grade(req):
+        d = req.json()
+        return req.ctx.practice.grade(d.get("fen", ""), d.get("uci", ""))
 
     @router.post("/api/practice/reply")
     def practice_reply(req):

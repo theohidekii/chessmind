@@ -6,7 +6,8 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from .. import config, lock, log, pwsource
+from .. import config, lock, log
+from ..bot import pwsource
 from .routes import build_router
 from .controller import Controller
 from .server import WebApp
