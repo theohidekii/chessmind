@@ -94,7 +94,8 @@ def test_puzzle_wrong_then_right(page, app):
         time.sleep(1.2)
     page.wait_for_selector("[data-state=solved]", timeout=5000)
     assert page.locator("text=Próximo puzzle").is_visible()
-    assert page.locator(".explain li").count() >= 1 and "Por que funciona" in page.locator(".explain").inner_text()
+    assert page.locator(".explain .mv").count() >= 1 and page.locator(".movenote").inner_text()
+    assert page.evaluate("window.scrollY") == 0
     assert app.controller.puzzles.progress.data["items"][pid]["failed"] == 1   # the wrong try counted
 
 

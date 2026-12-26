@@ -22,7 +22,7 @@ async function play(cat, start, backToLobby) {
   const hintBtn = h('button', { class: 'btn', type: 'button' }, 'Dica');
   const solBtn = h('button', { class: 'btn', type: 'button' }, 'Ver solução');
   const nextBtn = h('button', { class: 'btn primary', type: 'button' }, 'Próximo puzzle');
-  const statsBox = h('div', { class: 'statrow' });
+  const statsBox = h('p', { class: 'pz-stats' });
   const pickers = h('div', { class: 'pickers' });
 
   // ---------- filters ----------
@@ -53,9 +53,9 @@ async function play(cat, start, backToLobby) {
 
   function drawStats(stats) {
     statsBox.textContent = '';
-    const cell = (n, label) => h('div', {}, h('b', {}, String(n)), h('span', {}, label));
-    append(statsBox, [cell(stats.streak, 'em sequência'), cell(stats.today, 'resolvidos hoje'),
-      cell(stats.attempts ? Math.round((100 * stats.solved) / stats.attempts) + '%' : '—', 'de acerto de primeira')]);
+    const cell = (n, label) => h('span', {}, h('b', {}, String(n)), ' ' + label);
+    append(statsBox, [cell(stats.streak, 'em sequência'), cell(stats.today, 'hoje'),
+      cell(stats.attempts ? Math.round((100 * stats.solved) / stats.attempts) + '%' : '—', 'de primeira')]);
   }
 
   // ---------- one puzzle ----------
@@ -80,6 +80,7 @@ async function play(cat, start, backToLobby) {
     say('', 'Procurando um puzzle…');
     solBtn.disabled = hintBtn.disabled = true;
     nextBtn.hidden = true;
+    hintBtn.hidden = solBtn.hidden = false;
     themesBox.textContent = '';
     explainBox.textContent = '';
     try {
@@ -158,24 +159,44 @@ async function play(cat, start, backToLobby) {
     const good = res.correct;
     if (good) board.showBadge(to, 'best');
     say(good ? 'good' : 'bad', good ? (res.good ? 'Boa alternativa.' : 'Era esse.') : 'Não foi dessa vez.',
-      `O melhor lance era ${res.best_san}. Linha: ${res.line}`);
+      `O melhor lance era ${res.best_san}.`);
     board.setArrows(!good ? [{ from: res.best_uci.slice(0, 2), to: res.best_uci.slice(2, 4), color: 'green' }] : []);
     api.post('/api/puzzles/result', { id: p.id, solved: good });
     board.setInteractive(false);
-    nextBtn.hidden = false; nextBtn.focus();
+    nextBtn.hidden = false; nextBtn.focus({ preventScroll: true });
     return true;
   }
 
-  function showExplanation(ex) {
+  /** One idea, then the solution as moves: pick one to see it on the board and read only that sentence. */
+  async function showExplanation(ex) {
     explainBox.textContent = '';
     if (!ex) return;
-    append(explainBox, [h('h4', {}, 'Por que funciona'), h('p', { class: 'read' }, ex.idea),
-      h('ol', { class: 'steps' }, ex.steps.map((st) => h('li', { class: st.solver ? 'me' : 'opp' }, st.text)))]);
+    const mine = p;
+    const line = await guard(() => api.post('/api/line', { fen: mine.fen, sans: ex.steps.map((st) => st.san) }));
+    if (!line || mine !== p) return;                  // already on another puzzle
+    const note = h('p', { class: 'movenote' });
+    const row = h('div', { class: 'moveline' });
+    const pick = (i, show = true) => {
+      [...row.children].forEach((c, n) => c.classList.toggle('on', n === i));
+      note.textContent = ex.steps[i].solver ? ex.steps[i].text.replace(/^[^:]+: /, '') : 'Resposta do adversário.';
+      if (!show) return;
+      const m = line.moves[i];
+      board.setPosition(m.fen, { moves: [[m.uci.slice(0, 2), m.uci.slice(2, 4)]] });
+      board.setLastMove(m.uci.slice(0, 2), m.uci.slice(2, 4));
+    };
+    ex.steps.forEach((st, i) => {
+      const b = h('button', { type: 'button', class: 'mv' + (st.solver ? ' mine' : '') }, st.san);
+      b.addEventListener('click', () => pick(i));
+      row.append(b);
+    });
+    append(explainBox, [h('p', { class: 'idea' }, ex.idea), row, note]);
+    pick(0, false);
   }
 
   async function finish(solved, res, ex) {
     finished = true;
     showExplanation(ex || res?.explanation);
+    hintBtn.hidden = solBtn.hidden = true;
     el.dataset.state = solved ? 'solved' : 'shown';
     board.setInteractive(false);
     const clean = solved && hints === 0 && tries === 1;
@@ -185,7 +206,7 @@ async function play(cat, start, backToLobby) {
     const out = await guard(() => api.post('/api/puzzles/result', { id: p.id, solved, hints, tries }));
     if (out?.stats) drawStats(out.stats);
     nextBtn.hidden = false;
-    nextBtn.focus();
+    nextBtn.focus({ preventScroll: true });
     return true;
   }
 
@@ -224,14 +245,13 @@ async function play(cat, start, backToLobby) {
   const backBtn = h('button', { class: 'btn quiet', type: 'button' }, 'Voltar ao início');
   backBtn.addEventListener('click', backToLobby);
   const stage = h('div', { class: 'stage noeval' }, board.host);
-  const panel = h('div', { class: 'sheet' },
-    h('section', {}, h('div', { class: 'phead' }, h('h3', {}, 'Puzzles'), backBtn), h('div', { style: { marginBottom: '12px' } }, modeSeg), pickers),
-    h('section', {}, feedback, themesBox, explainBox, h('div', { class: 'tools' }, hintBtn, solBtn, nextBtn)),
-    h('section', {}, h('h4', {}, 'Seu treino'), statsBox,
-      h('p', { class: 'faint', style: { marginTop: '10px', fontSize: 'var(--t-1)' } },
-        `${cat.total} puzzles gerados por partidas de motor e verificados pelo Stockfish. Os que você erra voltam depois.`)),
-  );
-  const el = h('section', { class: 'split' }, h('div', {}, statusLine, stage), panel);
+  // the panel is as tall as the board: the buttons stay put and only the explanation scrolls
+  const panel = h('div', { class: 'sheet pz-panel' },
+    h('section', {}, h('div', { class: 'phead' }, h('h3', {}, 'Puzzles'), backBtn),
+      h('details', { class: 'pz-filters' }, h('summary', {}, 'Tipo de treino e dificuldade'), modeSeg, pickers)),
+    h('section', { class: 'pz-main' }, feedback, h('div', { class: 'tools' }, hintBtn, solBtn, nextBtn), explainBox, themesBox),
+    h('section', {}, statsBox));
+  const el = h('section', { class: 'split pz' }, h('div', {}, statusLine, stage), panel);
   drawPickers();
   drawStats(cat.stats);
   load();

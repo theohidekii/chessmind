@@ -89,18 +89,6 @@ async function home() {
   const done = progress.read();
   let filter = 'all';
 
-  const trackEls = idx.tracks.map((t) => {
-    const finished = t.lessons.filter((l) => done.lessons[l.id]).length;
-    const list = h('ol', { class: 'hop' }, t.lessons.map((l, i) => h('li', { class: done.lessons[l.id] ? 'done' : '', style: { '--off': (i % 2) * 22 + 'px' } },
-      h('a', { href: `#/aprender/licao/${l.id}` }, h('span', { class: 'dot' }), h('span', { class: 'ttl' }, l.title),
-        h('span', { class: 'sum' }, l.summary), h('span', { class: 'min' }, `${l.minutes} min`)))));
-    return h('section', { class: 'trackrow' },
-      h('div', { class: 'cover' }, miniBoard(t.cover, 200)),
-      h('div', {}, h('h2', {}, t.title), h('p', { class: 'blurb read' }, t.blurb),
-        h('div', { class: 'meta' }, h('span', { class: 'chip ' + (t.level === 'Iniciante' ? 'mata' : 'gold') }, t.level),
-          h('span', { class: 'faint' }, `${finished} de ${t.lessons.length} lições feitas`)), list));
-  });
-
   const all = idx.tracks.flatMap((t) => t.lessons);
   const doneCount = all.filter((l) => done.lessons[l.id]).length;
   const cont = all.find((l) => !done.lessons[l.id]);
@@ -109,10 +97,33 @@ async function home() {
     cont ? h('a', { class: 'btn primary', href: '#/aprender/licao/' + cont.id }, (doneCount ? 'Continuar: ' : 'Começar: ') + cont.title)
       : h('span', { class: 'chip mata' }, 'Todas as lições concluídas'));
 
-  const el = h('div', { class: 'learn' },
-    h('header', { class: 'learnhead' }, h('h1', {}, 'Aulas'),
-      h('p', { class: 'read' }, 'Comece pelos primeiros passos ou escolha a trilha que quiser. Cada lição é curta e você joga no tabuleiro.'), summary),
-    trackEls);
+  const finished = (t) => t.lessons.filter((l) => done.lessons[l.id]).length;
+  const current = idx.tracks.find((t) => t.lessons.includes(cont)) || idx.tracks[0];
+  let chosen = idx.tracks.find((t) => t.id === sessionStorage.getItem('cm-track')) || current;
+
+  const picker = h('div', { class: 'tracks', role: 'group', 'aria-label': 'Trilhas' });
+  const body = h('section', { class: 'trackrow' });
+  function drawTrack() {
+    [...picker.children].forEach((b, n) => b.setAttribute('aria-pressed', String(idx.tracks[n] === chosen)));
+    body.textContent = '';
+    append(body, [h('header', {}, h('h2', {}, chosen.title), h('span', { class: 'chip ' + (chosen.level === 'Iniciante' ? 'mata' : 'gold') }, chosen.level),
+      h('p', { class: 'read' }, chosen.blurb)),
+    h('ol', { class: 'lessons' }, chosen.lessons.map((l, i) => h('li', { class: done.lessons[l.id] ? 'done' : l === cont ? 'next' : '' },
+      h('a', { href: `#/aprender/licao/${l.id}` }, h('span', { class: 'num' }, done.lessons[l.id] ? '✓' : String(i + 1)),
+        h('span', { class: 'ttl' }, l.title), h('span', { class: 'min' }, `${l.minutes} min`), h('span', { class: 'sum' }, l.summary)))))]);
+  }
+  for (const t of idx.tracks) {
+    const b = h('button', { type: 'button', class: 'track' }, miniBoard(t.cover, 72),
+      h('b', {}, t.title), h('span', {}, `${finished(t)} de ${t.lessons.length}`),
+      h('i', { class: 'trackbar' }, h('i', { style: { width: (100 * finished(t) / t.lessons.length) + '%' } })));
+    b.addEventListener('click', () => { chosen = t; sessionStorage.setItem('cm-track', t.id); drawTrack(); });
+    picker.append(b);
+  }
+  drawTrack();
+
+  const el = h('div', { class: 'learn lessons-home' },
+    h('header', { class: 'learnhead' }, h('h1', {}, 'Aulas'), summary),
+    picker, body);
   return { el, title: 'Aulas', destroy() {} };
 }
 
