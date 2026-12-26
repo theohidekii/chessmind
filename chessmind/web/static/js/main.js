@@ -5,22 +5,25 @@ import { store } from './store.js';
 import { toast } from './ui.js';
 
 const PAGES = {
-  jogar: () => import('./pages/play.js'),
+  inicio: () => import('./pages/profile.js'),
+  jogar: () => import('./pages/jogar.js'),
+  aprender: () => import('./pages/aprender.js'),
   puzzles: () => import('./pages/puzzles.js'),
-  praticar: () => import('./pages/practice.js'),
-  aprender: () => import('./pages/learn.js'),
-  aberturas: () => import('./pages/aberturas.js'),
   partidas: () => import('./pages/games.js'),
-  perfil: () => import('./pages/profile.js'),
   ajustes: () => import('./pages/settings.js'),
 };
+// addresses from before the sections were merged
+const MOVED = [[/^praticar/, 'jogar/mesa'], [/^perfil/, 'inicio'], [/^aberturas/, 'aprender/aberturas'], [/^aprender\/abertura\//, 'aprender/aberturas/']];
 const view = document.getElementById('view');
 let current = null;
 let token = 0;
 
 function parseHash() {
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  return { name: PAGES[parts[0]] ? parts[0] : 'jogar', params: parts.slice(1) };
+  let path = location.hash.replace(/^#\/?/, '');
+  const moved = MOVED.find(([re]) => re.test(path));
+  if (moved) { path = path.replace(...moved); history.replaceState(null, '', '#/' + path); }
+  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+  return { name: PAGES[parts[0]] ? parts[0] : 'inicio', params: parts.slice(1) };
 }
 
 async function navigate() {

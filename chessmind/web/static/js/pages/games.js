@@ -72,7 +72,15 @@ async function replay(id) {
   }
   const o = OUTCOMES[s.outcome];
 
+  /** Back from "try again": the board only listens while a retry is open. */
+  function endRetry() {
+    board.opts.onMove = null;
+    board.setInteractive(false);
+    board.setMarks({});
+  }
+
   function draw() {
+    endRetry();
     const f = frames[k];
     board.setPosition(f.fen, { animate: true, moves: f.uci ? [[f.uci.slice(0, 2), f.uci.slice(2, 4)]] : [] });
     f.uci ? board.setLastMove(f.uci.slice(0, 2), f.uci.slice(2, 4)) : board.setLastMove(null);
@@ -90,9 +98,16 @@ async function replay(id) {
     board.setArrows([]);
     if (!m) { detail.append(h('p', { class: 'faint' }, k === 0 ? 'Use as setas para percorrer a partida.' : 'Lance do adversário.')); return; }
     const gr = GRADES[m.label];
+    const c = m.coach;
     append(detail, [h('div', { class: 'gline' }, h('span', { class: 'chip ' + gr.tone }, gr.label), h('b', {}, m.number + ' ' + m.san)),
       m.label === 'best' ? h('p', { class: 'read' }, 'Foi o melhor lance da posição.') :
         h('p', { class: 'read' }, `O melhor era ${m.best_san}, que valia ${m.ev_best > 0 ? '+' : ''}${m.ev_best.toFixed(2)}. Você jogou ${m.san} (${m.ev_played > 0 ? '+' : ''}${m.ev_played.toFixed(2)}).`)]);
+    if (c) {
+      append(detail, [h('div', { class: 'coach' }, h('p', { class: 'read' }, c.problem), c.best ? h('p', { class: 'read' }, c.best) : null, h('p', { class: 'faint' }, c.tip))]);
+      const again = h('button', { class: 'btn primary', type: 'button' }, 'Tentar de novo');
+      again.addEventListener('click', () => retry(m));
+      detail.append(again);
+    }
     if (m.label !== 'best' && m.best_san) {
       const exp = h('button', { class: 'btn', type: 'button' }, 'Explicar');
       exp.addEventListener('click', async () => {
@@ -103,6 +118,52 @@ async function replay(id) {
       });
       detail.append(exp);
     }
+  }
+
+  /** The position before the mistake, on your move: find something better. The answer stays hidden until asked. */
+  function retry(m) {
+    const side = m.fen_before.split(' ')[1];
+    const say = h('div', { class: 'feedback', role: 'status' }, 'Sua vez: ache um lance melhor que ' + m.san + '.');
+    const tell = (tone, ...text) => { say.className = 'feedback ' + tone; say.textContent = text.join(' '); };
+    const answer = h('button', { class: 'btn', type: 'button' }, 'Ver resposta');
+    const back = h('button', { class: 'btn', type: 'button' }, 'Voltar à partida');
+    detail.textContent = '';
+    append(detail, [h('p', { class: 'read' }, m.coach.problem), say, h('div', { class: 'tools' }, answer, back)]);
+    board.setArrows([]);
+    board.setPosition(m.fen_before, { animate: false });
+    board.setLastMove(null);
+    board.setInteractive(true, side);
+    let done = false;
+    const finish = () => { done = true; board.setInteractive(false); answer.hidden = true; };
+    board.opts.onMove = async ({ from, to, uci }) => {
+      if (done) return false;
+      const r = await guard(() => api.post('/api/practice/grade', { fen: m.fen_before, uci }));
+      if (!r || !say.isConnected) return false;
+      if (!['brilliant', 'great', 'best', 'excellent'].includes(r.label)) {
+        board.setMarks({ [to]: 'bad' });
+        setTimeout(() => board.setMarks({}), 700);
+        tell('bad', r.label === 'good' ? 'Bom, mas há um melhor. Tente outra vez.' : 'Ainda não. Tente outro lance.');
+        return false;
+      }
+      const after = await guard(() => api.post('/api/apply', { fen: m.fen_before, uci }));
+      if (!after || !say.isConnected) return false;
+      board.setPosition(after.fen, { moves: [[from, to]] });
+      board.setLastMove(from, to);
+      board.showBadge(to, r.label, { celebrate: true });
+      finish();
+      tell('good', 'Isso.', m.coach.best || '');
+      return true;
+    };
+    answer.addEventListener('click', async () => {
+      const line = await guard(() => api.post('/api/line', { fen: m.fen_before, sans: [m.best_san] }));
+      const uci = line?.moves?.[0]?.uci;
+      if (!uci || !say.isConnected) return;
+      board.setPosition(m.fen_before, { animate: false });
+      board.setArrows([{ from: uci.slice(0, 2), to: uci.slice(2, 4), color: 'green' }]);
+      finish();
+      tell('info', m.coach.best || 'O melhor era ' + m.best_san + '.');
+    });
+    back.addEventListener('click', draw);
   }
 
   frames.slice(1).forEach((f, n) => {

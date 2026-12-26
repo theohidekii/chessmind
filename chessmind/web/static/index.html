@@ -15,22 +15,22 @@
 <body>
   <a class="skip" href="#view">Ir para o conteúdo</a>
   <header class="topbar">
-    <a class="brand" href="#/jogar" aria-label="ChessMind, início">
+    <a class="brand" href="#/inicio" aria-label="ChessMind, início">
       <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="14" fill="#2447a6"/><use href="#wn" x="6" y="2" width="88" height="88"/></svg>
       <span class="wordmark">ChessMind</span>
     </a>
     <nav class="tabs" aria-label="Seções">
+      <a href="#/inicio" data-route="inicio">Início</a>
       <a href="#/jogar" data-route="jogar">Jogar</a>
-      <a href="#/praticar" data-route="praticar">Praticar</a>
-      <a href="#/puzzles" data-route="puzzles">Puzzles</a>
       <a href="#/aprender" data-route="aprender">Aprender</a>
-      <a href="#/aberturas" data-route="aberturas">Aberturas</a>
+      <a href="#/puzzles" data-route="puzzles">Puzzles</a>
       <a href="#/partidas" data-route="partidas">Partidas</a>
-      <a href="#/perfil" data-route="perfil">Perfil</a>
     </nav>
     <div class="topbar-end">
       <a class="enginepill" id="enginepill" href="#/jogar"><span class="dot"></span><span class="txt">Parado</span></a>
-      <a class="tabs-aux" href="#/ajustes" data-route="ajustes">Ajustes</a>
+      <a class="tabs-aux" href="#/ajustes" data-route="ajustes" aria-label="Ajustes" title="Ajustes">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></svg>
+      </a>
     </div>
   </header>
   <main id="view" tabindex="-1"></main>

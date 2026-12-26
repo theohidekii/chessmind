@@ -121,10 +121,10 @@ def main():
                 for _ in range(8):
                     page.keyboard.press("ArrowRight")
                     time.sleep(0.12)
-            shot("opening.png", "aprender/abertura/italiana", ".moveline .mv", settle=1.0, after=to_move_eight)
+            shot("opening.png", "aprender/aberturas/italiana", ".moveline .mv", settle=1.0, after=to_move_eight)
             shot("games.png", "partidas", ".gamerow", settle=1.0)
-            shot("profile.png", "perfil", ".profile .wk-card, .profile .statrow", settle=1.2)
-            shot("repertoire.png", "aberturas", ".rep-card", settle=0.8)
+            shot("profile.png", "inicio", ".profile .wk-card, .profile .statrow", settle=1.2)
+            shot("repertoire.png", "aprender/aberturas", ".rep-card", settle=0.8)
 
             def to_critical():
                 page.locator(".sheet .tools button").first.click()

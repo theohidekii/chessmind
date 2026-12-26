@@ -128,6 +128,12 @@ REPERTOIRES = [
         "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3 e5 Nge2 c6 Qd2 Nbd7",
         "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Bg5 Na6 Bd3",
         "d4 Nf6 c4 g6 Nf3 Bg7 g3{A Fianqueto: o bispo branco também vai para g2.} O-O Bg2 d6 O-O Nbd7 Nc3 c5"),
+    rep("eslava", "Defesa Eslava", "D10", "black", "Intermediário",
+        "Defende d5 com o peão c, sem trancar o bispo de c8. Sólida e com contra-jogo no lado da dama.",
+        "d4 d5{Ocupa o centro.} c4 c6{A Eslava: defende d5 e mantém o bispo de c8 livre.} Nf3 Nf6 Nc3 dxc4{Agora o peão pode ser tomado.} a4 Bf5{O bispo sai antes de ...e6.} e3 e6 Bxc4 Bb4 O-O Nbd7",
+        "d4 d5 c4 c6 cxd5 cxd5 Nc3 Nf6 Nf3 Nc6 Bf4 a6",
+        "d4 d5 c4 c6 Nf3 Nf6 e3 Bf5 Nc3 e6 Nh4 Bg6",
+        "d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 e3 Nbd7 Bd3 dxc4 Bxc4 b5"),
 ]
 BY_ID = {r["id"]: r for r in REPERTOIRES}
 

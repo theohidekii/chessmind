@@ -1,9 +1,10 @@
-// Aprender: lessons, the opening library and a short glossary.
+// Aprender: the lessons, the glossary and the page that explains one opening.
 import { h, append } from '../dom.js';
 import { api } from '../api.js';
 import { Board, miniBoard } from '../board.js';
 import { guard } from '../ui.js';
 import { SIDE, wait } from '../format.js';
+import { openingTabs } from '../subnav.js';
 
 const KEY = 'cm-learn';
 const progress = {
@@ -80,11 +81,7 @@ const KIND = { show: ['Observe', 'look'], explore: ['Explore', 'play'], try: ['S
 const norm = (s) => ({ from: s.slice(0, 2), to: s.slice(2, 4) });
 const toArrows = (list = []) => list.map(([f, t, c]) => ({ from: f, to: t, color: c }));
 
-export async function render(params = []) {
-  if (params[0] === 'licao' && params[1]) return lessonPage(params[1]);
-  if (params[0] === 'abertura' && params[1]) return openingPage(params[1]);
-  return home();
-}
+export const render = () => home();
 
 // ================= home =================
 async function home() {
@@ -112,39 +109,23 @@ async function home() {
     cont ? h('a', { class: 'btn primary', href: '#/aprender/licao/' + cont.id }, (doneCount ? 'Continuar: ' : 'Começar: ') + cont.title)
       : h('span', { class: 'chip mata' }, 'Todas as lições concluídas'));
 
-  const grid = h('div', { class: 'openings' });
-  const filt = h('div', { class: 'chips' });
-  function drawOpenings() {
-    grid.textContent = '';
-    filt.textContent = '';
-    for (const [v, label] of [['all', 'Todas'], ['white', 'Para brancas'], ['black', 'Para pretas']]) {
-      const b = h('button', { class: 'chip', type: 'button', 'aria-pressed': String(filter === v) }, label);
-      b.addEventListener('click', () => { filter = v; drawOpenings(); });
-      filt.append(b);
-    }
-    for (const o of idx.openings.filter((x) => filter === 'all' || x.side === filter)) {
-      grid.append(h('a', { class: 'opening', href: `#/aprender/abertura/${o.id}` },
-        miniBoard(o.fen, 112, o.side === 'black'),
-        h('div', {}, h('b', {}, o.name), h('span', { class: 'faint' }, `${SIDE[o.side]}, ${o.eco}`),
-          done.openings[o.id] ? h('span', { class: 'chip mata' }, 'Treinada') : null)));
-    }
-  }
-  drawOpenings();
-
-  const glossary = h('dl', { class: 'glossary' }, idx.glossary.map((g) => [h('dt', {}, g.term), h('dd', {}, g.text)]));
   const el = h('div', { class: 'learn' },
-    h('header', { class: 'learnhead' }, h('h1', {}, 'Aprender'),
-      h('p', { class: 'read' }, 'Comece pelos primeiros passos ou vá direto à abertura que você quer jogar. Cada lição é curta e você joga no tabuleiro.'), summary),
-    trackEls,
-    h('section', { class: 'libhead' }, h('h2', {}, 'Biblioteca de aberturas'),
-      h('p', { class: 'read' }, 'Cada abertura tem a ideia, os planos para os dois lados, os erros mais comuns, uma armadilha e um treino em que você joga a abertura contra o livro.'),
-      filt, grid),
-    h('section', { class: 'gloss' }, h('details', {}, h('summary', {}, 'Glossário (' + idx.glossary.length + ' termos)'), glossary)));
-  return { el, title: 'Aprender', destroy() {} };
+    h('header', { class: 'learnhead' }, h('h1', {}, 'Aulas'),
+      h('p', { class: 'read' }, 'Comece pelos primeiros passos ou escolha a trilha que quiser. Cada lição é curta e você joga no tabuleiro.'), summary),
+    trackEls);
+  return { el, title: 'Aulas', destroy() {} };
+}
+
+export async function glossaryPage() {
+  const { glossary } = await api.get('/api/learn/index');
+  const el = h('div', { class: 'learn' },
+    h('header', { class: 'learnhead' }, h('h1', {}, 'Glossário'), h('p', { class: 'read' }, `${glossary.length} termos que aparecem nas aulas e nas partidas.`)),
+    h('dl', { class: 'glossary' }, glossary.map((g) => [h('dt', {}, g.term), h('dd', {}, g.text)])));
+  return { el, title: 'Glossário' };
 }
 
 // ================= lesson player =================
-async function lessonPage(id) {
+export async function lessonPage(id) {
   const lesson = await api.get('/api/learn/lesson/' + id);
   const board = new Board(h('div'), { coords: true, interactive: false });
   const steps = lesson.steps;
@@ -363,21 +344,19 @@ async function lessonPage(id) {
 }
 
 // ================= opening =================
-async function openingPage(id) {
-  const o = await api.get('/api/learn/opening/' + id);
+export async function openingPage(id) {
+  const o = await api.get('/api/openings/' + id);
   const board = new Board(h('div'), { coords: true, interactive: false, flipped: o.side === 'black' });
-  let frames = o.frames, k = 0, mode = 'line', token = 0;
+  let frames = o.frames, k = 0, mode = 'line';
 
   const title = h('div', { class: 'big' }, o.name);
   const statusLine = h('div', { class: 'statusline' }, h('span', { class: 'sq' }), title,
     h('span', { class: 'chip cobalt', style: { marginLeft: 'auto' } }, `${SIDE[o.side]} · ${o.eco}`.replace(' · ', ', ')));
   const list = h('div', { class: 'moveline' });
   const note = h('p', { class: 'read linenote' });
-  const feedback = h('div', { class: 'feedback', role: 'status' });
   const prev = h('button', { class: 'btn', type: 'button', 'aria-label': 'Lance anterior' }, '‹');
   const forth = h('button', { class: 'btn', type: 'button', 'aria-label': 'Próximo lance' }, '›');
   const play = autoplay({ step: () => { k++; draw(); }, atEnd: () => k >= frames.length - 1, restart: () => { k = 0; draw(false); } });
-  const train = h('button', { class: 'btn primary', type: 'button' }, 'Treinar esta abertura');
   const trapBtn = h('button', { class: 'btn', type: 'button' }, 'Ver a armadilha');
   const lineBtn = h('button', { class: 'btn', type: 'button' }, 'Linha principal');
   lineBtn.hidden = true;
@@ -388,14 +367,13 @@ async function openingPage(id) {
     board.setMarks({ [sq]: 'good' });
     flashTimer = setTimeout(() => board.setMarks({}), 1600);
   }
-  const say = (kind, strong, span) => { feedback.className = 'feedback ' + kind; feedback.textContent = ''; if (strong) append(feedback, [h('strong', {}, strong), span ? h('span', {}, span) : null]); };
   const mv = (f) => f.uci && [[f.uci.slice(0, 2), f.uci.slice(2, 4)]];
 
   function drawList() {
     list.textContent = '';
     frames.slice(1).forEach((f, n) => {
       const b = h('button', { type: 'button', class: 'mv' }, (n % 2 === 0 ? Math.floor(n / 2) + 1 + '. ' : '') + f.san);
-      b.addEventListener('click', () => { if (mode === 'train') return; k = n + 1; draw(); });
+      b.addEventListener('click', () => { k = n + 1; draw(); });
       list.append(b);
     });
   }
@@ -403,83 +381,36 @@ async function openingPage(id) {
     const f = frames[k];
     board.setPosition(f.fen, { animate, moves: f.uci && animate ? mv(f) : [] });
     f.uci ? board.setLastMove(f.uci.slice(0, 2), f.uci.slice(2, 4)) : board.setLastMove(null);
-    if (mode !== 'train') {
-      note.textContent = '';
-      append(note, prose(mode === 'trap' ? (k === frames.length - 1 ? o.trap.text : '') : (o.comments[k - 1] || 'Posição inicial. Use as setas para avançar.'), flash));
-    }
+    note.textContent = '';
+    append(note, prose(mode === 'trap' ? (k === frames.length - 1 ? o.trap.text : '') : (o.comments[k - 1] || 'Posição inicial. Use as setas para avançar.'), flash));
     [...list.children].forEach((c, n) => c.classList.toggle('on', n === k - 1));
-    prev.disabled = k === 0 || mode === 'train'; forth.disabled = k === frames.length - 1 || mode === 'train';
+    prev.disabled = k === 0; forth.disabled = k === frames.length - 1;
   }
 
   function setMode(m) {
-    mode = m; token++; k = 0; play.stop();
+    mode = m; k = 0; play.stop();
     frames = m === 'trap' ? o.trap.frames : o.frames;
-    board.setInteractive(false);
-    train.textContent = m === 'train' ? 'Parar treino' : 'Treinar esta abertura';
     lineBtn.hidden = m === 'line';
-    say('', '');
     drawList();
     draw(false);
-    if (m === 'train') startTraining();
-  }
-
-  async function startTraining() {
-    const mine = token;
-    const mySide = o.side === 'white' ? 'w' : 'b';
-    note.textContent = '';
-    say('info', 'Jogue a abertura.', `Você joga com as ${o.side === 'white' ? 'brancas' : 'pretas'}. O livro responde.`);
-    const botMoves = async () => {
-      while (k < frames.length - 1 && frames[k].fen.split(' ')[1] !== mySide) {
-        await wait(450);
-        if (mine !== token) return;
-        k++; draw();
-        list.children[k - 1]?.classList.add('on');
-      }
-      if (k >= frames.length - 1) return finished();
-      board.setInteractive(true, mySide);
-    };
-    board.opts.onMove = async ({ from, to, uci }) => {
-      if (mine !== token) return false;
-      const want = frames[k + 1];
-      if (uci !== want.uci) {
-        board.setMarks({ [to]: 'bad' }); setTimeout(() => board.setMarks({}), 700);
-        say('bad', 'Fora do livro.', `Na linha principal, o lance é ${want.san}.${o.comments[k] ? ' ' + o.comments[k].replace(/\*/g, '') : ''}`);
-        return false;
-      }
-      k++;
-      board.setPosition(want.fen, { moves: mv(want) });
-      board.setLastMove(from, to);
-      board.setInteractive(false);
-      say('good', 'No livro.', o.comments[k - 1] ? o.comments[k - 1].replace(/\*/g, '') : '');
-      botMoves();
-      return true;
-    };
-    board.setPosition(frames[0].fen, { animate: false });
-    botMoves();
-  }
-  function finished() {
-    board.setInteractive(false);
-    progress.mark('openings', o.id);
-    say('good', 'Linha completa.', 'Você jogou a abertura inteira de memória. Treine de novo para fixar.');
   }
 
   prev.addEventListener('click', () => { if (k > 0) { k--; draw(); } });
   forth.addEventListener('click', () => { if (k < frames.length - 1) { k++; draw(); } });
-  train.addEventListener('click', () => setMode(mode === 'train' ? 'line' : 'train'));
   trapBtn.addEventListener('click', () => setMode('trap'));
   lineBtn.addEventListener('click', () => setMode('line'));
   trapBtn.hidden = !o.trap;
-  const keys = (e) => { if (mode === 'train' || e.target.closest('input,textarea')) return; if (e.key === 'ArrowLeft') prev.click(); if (e.key === 'ArrowRight') forth.click(); };
+  const keys = (e) => { if (e.target.closest('input,textarea')) return; if (e.key === 'ArrowLeft') prev.click(); if (e.key === 'ArrowRight') forth.click(); };
   window.addEventListener('keydown', keys);
 
   const plan = (who, t) => h('div', { class: 'plan' }, h('h4', {}, who), h('div', { class: 'read' }, prose(t, flash)));
   const el = h('section', { class: 'split' }, h('div', {}, statusLine, h('div', { class: 'stage noeval' }, board.host)),
     h('div', { class: 'sheet' },
-      h('section', {}, h('a', { class: 'crumb', href: '#/aprender' }, 'Aprender'), h('h3', {}, o.name), h('div', { class: 'read' }, prose(o.idea, flash))),
-      h('section', {}, h('div', { class: 'lineboxbar' }, prev, forth, play, h('span', { class: 'faint' }, 'ou use as setas do teclado')), list, note, feedback,
-        h('div', { class: 'tools' }, train, trapBtn, lineBtn)),
-      h('section', { class: 'plans' }, h('h4', {}, 'Planos'), ...Object.entries(o.plans).map(([w, t]) => plan(w, t))),
-      h('section', {}, h('h4', {}, 'Erros comuns'), h('ul', { class: 'read bullets' }, o.mistakes.map((m) => h('li', {}, m))))));
+      h('section', {}, h('a', { class: 'crumb', href: '#/aprender/aberturas' }, 'Aberturas'), h('h3', {}, o.name), openingTabs(id, 'entender'), h('div', { class: 'read' }, prose(o.idea, flash))),
+      h('section', {}, h('div', { class: 'lineboxbar' }, prev, forth, play, h('span', { class: 'faint' }, 'ou use as setas do teclado')), list, note,
+        h('div', { class: 'tools' }, trapBtn, lineBtn)),
+      Object.keys(o.plans).length ? h('section', { class: 'plans' }, h('h4', {}, 'Planos'), ...Object.entries(o.plans).map(([w, t]) => plan(w, t))) : null,
+      o.mistakes.length ? h('section', {}, h('h4', {}, 'Erros comuns'), h('ul', { class: 'read bullets' }, o.mistakes.map((m) => h('li', {}, m)))) : null));
   drawList(); draw(false);
-  return { el, title: o.name, destroy() { token++; play.stop(); clearTimeout(flashTimer); window.removeEventListener('keydown', keys); board.destroy(); } };
+  return { el, title: o.name, destroy() { play.stop(); clearTimeout(flashTimer); window.removeEventListener('keydown', keys); board.destroy(); } };
 }

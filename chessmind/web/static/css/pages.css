@@ -170,6 +170,17 @@ select.field { width: 100%; flex: none; }
   background: var(--cobalt-wash, #e8eefb); color: inherit; text-decoration: none; border-radius: 3px; }
 .nextstep:hover { filter: brightness(.97); }
 .profile .nextstep, .profile .gsum { max-width: 760px; }
+.nextstep h2 { font: 600 var(--t2)/1.1 var(--ui); font-stretch: 80%; margin: 0 0 6px; }
+.nextstep ol { list-style: none; margin: 0; padding: 0; }
+.nextstep li + li { border-top: 1px solid var(--hair); }
+.nextstep li a { display: grid; grid-template-columns: 130px 1fr; gap: 12px; padding: 9px 0; text-decoration: none; color: inherit; }
+.nextstep li a:hover b { color: var(--cobalt); }
+.opgroup h2 { font: 600 var(--t3)/1.1 var(--ui); font-stretch: 78%; margin: 30px 0 0; }
+.variations .subnav { max-width: 760px; }
+.varlist { list-style: none; margin: 0; padding: 0; max-width: 760px; }
+.varrow { display: grid; grid-template-columns: 112px 1fr; gap: 18px; padding: 18px 0; border-bottom: 1px solid var(--hair-2); align-items: start; }
+.varrow b { font: 600 var(--t2)/1.15 var(--ui); font-stretch: 84%; margin-right: 10px; }
+.varrow p { margin: 6px 0 0; } .varrow .tools { margin-top: 10px; }
 
 /* ---------- Praticar: the game table ---------- */
 .pr { --board: min(calc(100vh - 290px), 700px, calc(100vw - 600px)); display: grid; grid-template-columns: auto minmax(360px, 440px); gap: 44px; align-items: start; justify-content: center; }
@@ -263,3 +274,5 @@ select.field { width: 100%; flex: none; }
   border: 1.5px solid var(--hair); border-radius: 4px; color: var(--ink); font: inherit; }
 .rep-choice:hover { border-color: var(--cobalt); background: var(--cobalt-wash); } .rep-choice b { font: 600 var(--t1)/1 var(--ui); } .rep-choice small { grid-column: 1 / -1; color: var(--ink-2); line-height: 1.35; } .rep-choice small:empty { display: none; }
 .moveline .mv.mine { box-shadow: inset 0 -3px 0 var(--cobalt); }
+.coach { border-left: 3px solid var(--cobalt); padding-left: 12px; margin: 0 0 12px; } .coach p { margin: 0 0 6px; }
+.gdetail > .btn { margin-right: 8px; }

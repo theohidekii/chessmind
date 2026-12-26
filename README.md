@@ -58,17 +58,15 @@ afterwards: every move is graded, mistakes become spaced-repetition puzzles, and
 statistics dashboard. It is also a place to study: a puzzle trainer and a short course with
 lessons, an opening library and endgame practice.
 
-The interface is a local web app shown in its own Chrome window, with five areas:
+The interface is a local web app shown in its own Chrome window, with five sections and a settings page:
 
 | Area | What it is for |
 |---|---|
-| **Jogar** | The live coach and the autopilot: board, ranked moves, evaluation bar, settings |
+| **Início** | Today's plan (puzzles, the next opening variation, a lesson for your most frequent mistake), your record, accuracy trend, progress and the weak spots found in your last 10 games |
+| **Jogar** | Two tabs. *Coach ao vivo*: the live coach and the autopilot. *Contra o bot ou sozinho*: move both sides yourself, or play a bot whose strength (Elo 1320 to 3190), colour and opening you choose |
+| **Aprender** | Three tabs. *Aulas*: five tracks with interactive lessons. *Aberturas*: each opening once, with the idea and plans, its named variations and practice (with arrows, then from memory). *Glossário* |
 | **Puzzles** | Tactics from a Stockfish-verified pack, by theme or difficulty, plus your own mistakes and spaced repetition |
-| **Aprender** | Five tracks (first steps, strategy, tactics, endgames, brilliant moves) with interactive lessons, and 13 openings with ideas, plans, traps and a trainer |
-| **Aberturas** | Pick an opening (7 repertoires, four as White, three as Black) and learn the best move against each common reply: study with the book move shown, then drill it from memory. Lines you miss come back more often |
-| **Perfil** | Your record, accuracy trend, puzzle and lesson progress, the weak spots found in your last 10 games (by phase and kind of mistake, each on a board with the better move) and a next step |
-| **Praticar** | Move both sides yourself (with an optional evaluation bar, undo and jumping back through the moves), or plays a bot whose strength (Elo 1320 to 3190), colour and opening you choose |
-| **Partidas** | Your saved games and your latest chess.com games (imported and analysed): statistics, a replay with every move graded and a live advantage counter |
+| **Partidas** | Your saved games and your latest chess.com games (imported and analysed): statistics, a replay with every move graded, a comment on each mistake and a "try again" button |
 | **Ajustes** | Installation check and downloads, learned strength, data options, safety notes |
 
 > The user interface is in Brazilian Portuguese. Everything else (code, docs, tests) is in English.
@@ -113,7 +111,7 @@ The interface is a local web app shown in its own Chrome window, with five areas
 - One worker thread owns the browser and the engine and talks to the interface through a thread-safe message queue; arrows are an in-page SVG (no native overlay window, no flicker).
 - A **local web UI** (standard-library HTTP server, vanilla JS modules, no build step, no dependencies). Python owns all chess logic and the page has no rules of its own. The server accepts only its own origin, uses a per-run token and quits when the window closes.
 - A **single-instance lock**, rotating log files, and a watchdog that clears stale arrows if the engine thread stalls.
-- **275 automated tests**, including an end-to-end game simulation against a real headless Chrome and a real Stockfish.
+- **283 automated tests**, including an end-to-end game simulation against a real headless Chrome and a real Stockfish.
 
 ## Screenshots
 
@@ -246,7 +244,7 @@ chessmind/
 │   ├── get_data.py         Command line for the downloads (Stockfish, ECO book, Syzygy)
 │   ├── generate_puzzles.py Builds the puzzle pack with Stockfish self-play
 │   └── make_screenshots.py Renders the README screenshots from the real interface
-├── tests/                  275 tests (see Testing)
+├── tests/                  283 tests (see Testing)
 └── docs/images/            Screenshots
 ```
 
@@ -421,7 +419,7 @@ setx ANTHROPIC_API_KEY "your-key"
 .venv\Scripts\python -m pytest tests -q
 ```
 
-The suite has **275 tests**. Tests that need Stockfish, Chrome or Syzygy tables skip themselves when those are absent: with Stockfish installed 274 run (the Syzygy one needs the tables); on a fresh machine without Stockfish the engine and end-to-end tests are skipped and the pure-Python ones still run.
+The suite has **283 tests**. Tests that need Stockfish, Chrome or Syzygy tables skip themselves when those are absent: with Stockfish installed 282 run (the Syzygy one needs the tables); on a fresh machine without Stockfish the engine and end-to-end tests are skipped and the pure-Python ones still run.
 
 | Area | What is covered |
 |---|---|

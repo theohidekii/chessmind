@@ -1,8 +1,9 @@
-// Aberturas: pick an opening, learn the best move against each common reply, then drill it from memory.
+// Aberturas: every opening once, its named variations, and practice (with arrows, then from memory).
 import { h, append, segmented } from '../dom.js';
 import { api } from '../api.js';
 import { Board, miniBoard } from '../board.js';
 import { SIDE, plural, wait } from '../format.js';
+import { openingTabs } from '../subnav.js';
 
 const KEY = 'cm-rep';
 const MASTERED = 2;                                   // clean drills in a row to call a line learned
@@ -17,7 +18,6 @@ const store = {
     mine[path] = clean ? Math.min((mine[path] || 0) + 1, 9) : 0;
     try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* private mode: progress just is not kept */ }
   },
-  learned(id) { return Object.values(this.of(id)).filter((n) => n >= MASTERED).length; },
 };
 
 const leaves = (node, trail = []) => (node.kids.length ? node.kids.flatMap((k) => leaves(k, [...trail, k.san])) : [trail.join(' ')]);
@@ -25,39 +25,72 @@ const turnOf = (node) => node.fen.split(' ')[1];
 const uci = (s) => [s.slice(0, 2), s.slice(2, 4)];
 
 export async function render(params = []) {
-  if (params[0]) return trainer(params[0]);
-  const { items } = await api.get('/api/repertoire');
-  let filter = 'all';
-  const grid = h('div', { class: 'openings reps' });
-  const seg = segmented({ label: 'Cor', value: filter, onChange: (v) => { filter = v; seg.set(v); draw(); },
-    options: [{ value: 'all', label: 'Todas' }, { value: 'white', label: 'Brancas' }, { value: 'black', label: 'Pretas' }] });
-  function draw() {
-    grid.textContent = '';
-    for (const o of items.filter((x) => filter === 'all' || x.side === filter)) {
-      const got = store.learned(o.id);
-      grid.append(h('a', { class: 'opening rep-card', href: `#/aberturas/${o.id}` }, miniBoard(o.fen, 112, o.side === 'black'),
-        h('div', {}, h('b', {}, o.name),
-          h('span', { class: 'faint' }, `${SIDE[o.side]} · ${o.eco} · ${o.level}`),
-          h('span', { class: 'rep-prog', role: 'img', 'aria-label': `${got} de ${o.lines} linhas aprendidas` },
-            h('span', { class: 'rep-bar' }, h('i', { style: { width: (100 * got / o.lines) + '%' } })), `${got}/${o.lines} linhas`))));
-    }
-  }
-  draw();
-  const el = h('section', { class: 'learn rep-home' },
-    h('h2', {}, 'Aberturas'),
-    h('p', { class: 'read' }, 'Escolha uma abertura e aprenda o melhor lance contra cada resposta comum do adversário. Primeiro você estuda com o lance indicado; depois treina de memória, e as linhas que você erra voltam mais vezes.'),
-    seg, grid);
-  return { el, title: 'Aberturas', destroy() {} };
+  const [id, tab, n, how] = params;
+  if (!id) return home();
+  if (tab === 'variacoes') return variationsPage(id);
+  if (tab === 'praticar') return practise(id, n === undefined ? null : Number(n), how);
+  return (await import('./learn.js')).openingPage(id);
 }
 
-async function trainer(id) {
-  const rep = await api.get('/api/repertoire/' + id);
+// ---------- how far each variation is ----------
+const status = (repId, path) => {
+  const n = store.of(repId)[path];
+  return n >= MASTERED ? ['Dominada', 'mata'] : n === undefined ? ['Não estudada', ''] : ['Praticando', 'gold'];
+};
+const learned = (o) => o.variations.filter((v) => (store.of(o.rep)[v.path] || 0) >= MASTERED).length;
+
+async function home() {
+  const { items, groups } = await api.get('/api/openings');
+  const card = (o) => {
+    const got = learned(o), total = o.variations.length;
+    return h('a', { class: 'opening rep-card', href: `#/aprender/aberturas/${o.id}` }, miniBoard(o.fen, 112, o.side === 'black'),
+      h('div', {}, h('b', {}, o.name),
+        h('span', { class: 'faint' }, `${o.eco}, ${o.level.toLowerCase()}`),
+        h('span', { class: 'rep-prog', role: 'img', 'aria-label': `${got} de ${total} variações dominadas` },
+          h('span', { class: 'rep-bar' }, h('i', { style: { width: (100 * got / total) + '%' } })), `${got}/${total} variações`)));
+  };
+  const el = h('section', { class: 'learn rep-home' },
+    h('header', { class: 'learnhead' }, h('h1', {}, 'Aberturas'),
+      h('p', { class: 'read' }, 'Cada abertura tem três partes: entender a ideia, conhecer as variações e praticar até jogar de memória.')),
+    groups.map((g) => h('section', { class: 'opgroup' }, h('h2', {}, g.title), h('div', { class: 'openings reps' }, items.filter((o) => o.group === g.id).map(card)))));
+  return { el, title: 'Aberturas' };
+}
+
+async function variationsPage(id) {
+  const o = await api.get('/api/openings/' + id);
+  const rows = o.variations.map((v, i) => {
+    const [label, tone] = status(o.rep, v.path);
+    const moves = v.path.split(' ').map((san, k) => (k % 2 === 0 ? k / 2 + 1 + '. ' : '') + san).join(' ');
+    return h('li', { class: 'varrow' }, miniBoard(v.fen, 112, o.side === 'black'),
+      h('div', {}, h('b', {}, v.name), h('span', { class: 'chip ' + tone }, label), h('p', { class: 'faint' }, moves),
+        h('div', { class: 'tools' }, h('a', { class: 'btn', href: `#/aprender/aberturas/${id}/praticar/${i}` }, 'Estudar'),
+          h('a', { class: 'btn primary', href: `#/aprender/aberturas/${id}/praticar/${i}/memoria` }, 'Jogar de memória'))));
+  });
+  const el = h('section', { class: 'learn variations' },
+    h('header', { class: 'learnhead' }, h('a', { class: 'crumb', href: '#/aprender/aberturas' }, 'Aberturas'), h('h1', {}, o.name),
+      h('p', { class: 'read' }, 'Uma variação fica dominada quando você a joga de memória duas vezes seguidas sem errar.')),
+    openingTabs(id, 'variacoes'), h('ol', { class: 'varlist' }, rows));
+  return { el, title: o.name };
+}
+
+/** Only the moves of one written line, so the trainer follows that variation. */
+const prune = (node, sans, i = 0) => (i >= sans.length ? node : { ...node, kids: [prune(node.kids.find((k) => k.san === sans[i]), sans, i + 1)] });
+
+async function practise(id, n, how) {
+  const o = await api.get('/api/openings/' + id);
+  return trainer(o, o.variations[n] || null, how === 'memoria' ? 'drill' : 'learn');
+}
+
+/** `opening`: from the catalog. `only`: one of its variations, or null for all of them. */
+async function trainer(opening, only, startMode) {
+  const rep = await api.get('/api/repertoire/' + opening.rep);
+  if (only) rep.tree = prune(rep.tree, only.path.split(' '));
   const mySide = rep.side === 'white' ? 'w' : 'b';
   const root = rep.tree;
   const board = new Board(h('div'), { coords: true, interactive: false, flipped: rep.side === 'black' });
-  let mode = 'learn', trail = [], node = root, busy = false, fails = 0, mistakes = 0, token = 0;
+  let mode = startMode, trail = [], node = root, busy = false, fails = 0, mistakes = 0, token = 0;
 
-  const title = h('div', { class: 'big' }, rep.name);
+  const title = h('div', { class: 'big' }, opening.name);
   const statusLine = h('div', { class: 'statusline' }, h('span', { class: 'sq' }), title,
     h('span', { class: 'chip cobalt', style: { marginLeft: 'auto' } }, `${SIDE[rep.side]}, ${rep.eco}`));
   const feedback = h('div', { class: 'feedback', role: 'status' });
@@ -84,8 +117,9 @@ async function trainer(id) {
     trail.forEach((k, n) => list.append(h('span', { class: 'mv' + (k.mine ? ' mine' : '') }, (n % 2 === 0 ? Math.floor(n / 2) + 1 + '. ' : '') + k.san)));
   }
   function drawProgress() {
-    const total = leaves(root).length, got = store.learned(rep.id);
-    progress.textContent = `${got} de ${plural(total, 'linha aprendida', 'linhas aprendidas')}${mode === 'drill' ? '. Acerte uma linha sem erro duas vezes para dominá-la.' : ''}`;
+    const lines = leaves(root);
+    const total = lines.length, got = lines.filter((p) => (store.of(rep.id)[p] || 0) >= MASTERED).length;
+    progress.textContent = `${got} de ${plural(total, 'variação dominada', 'variações dominadas')}${mode === 'drill' ? '. Acerte sem erro duas vezes seguidas para dominar.' : ''}`;
   }
 
   // lines under `n` that are not learned yet (the drill leans on these)
@@ -218,7 +252,7 @@ async function trainer(id) {
   }
 
   const modeSeg = segmented({ label: 'Modo', value: mode, onChange: (v) => { mode = v; modeSeg.set(v); reset(); },
-    options: [{ value: 'learn', label: 'Estudar' }, { value: 'drill', label: 'Treinar' }] });
+    options: [{ value: 'learn', label: 'Estudar' }, { value: 'drill', label: 'De memória' }] });
   board.opts.onMove = onMove;
   backBtn.addEventListener('click', back);
   restartBtn.addEventListener('click', () => reset());
@@ -233,9 +267,10 @@ async function trainer(id) {
 
   const el = h('section', { class: 'split' }, h('div', {}, statusLine, h('div', { class: 'stage noeval' }, board.host)),
     h('div', { class: 'sheet' },
-      h('section', {}, h('a', { class: 'crumb', href: '#/aberturas' }, 'Aberturas'), h('h3', {}, rep.name), h('p', { class: 'read' }, rep.idea)),
+      h('section', {}, h('a', { class: 'crumb', href: '#/aprender/aberturas' }, 'Aberturas'), h('h3', {}, opening.name), openingTabs(opening.id, 'praticar'),
+        h('p', { class: 'read' }, only ? `Variação: ${only.name}.` : 'Todas as variações: você escolhe as respostas do adversário.')),
       h('section', {}, h('div', { style: { marginBottom: '10px' } }, modeSeg), progress, feedback, guide, choices, list,
         h('div', { class: 'tools' }, backBtn, hintBtn, restartBtn, nextBtn))));
   reset();
-  return { el, title: rep.name, destroy() { token++; board.destroy(); } };
+  return { el, title: opening.name, destroy() { token++; board.destroy(); } };
 }

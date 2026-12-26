@@ -103,3 +103,14 @@ details[open] > summary { margin-bottom: 8px; }
   .sheet > section { padding: 16px; }
   .statrow.wide { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* second level: the tabs inside a section */
+.subnav { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid var(--hair); }
+.subnav a { padding: 6px 14px 10px; text-decoration: none; color: var(--ink-2); font-weight: 600; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.subnav a:hover { color: var(--ink); }
+.subnav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--cobalt); }
+.sheet .subnav { margin-bottom: 12px; }
+.hub > .subnav { margin-top: -10px; }
+.hub .split, .hub .pr { --board: min(calc(100vh - 250px), 760px, calc(100vw - 640px)); }
+@media (max-width: 1180px) { .hub .split, .hub .pr { --board: min(calc(100vw - 120px), 640px); } }
+@media (max-width: 760px) { .tabs { overflow-x: auto; } }

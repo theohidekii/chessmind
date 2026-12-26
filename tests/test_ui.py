@@ -1,10 +1,12 @@
 """The web UI in a real (headless) Chrome: navigation, a puzzle, a lesson step, the opening trainer."""
+import json
 import time
 
 import chess
 import pytest
 
 from chessmind import config
+from chessmind.analysis import review
 from chessmind.study import puzzles as pz
 from chessmind.bot.pwsource import CHROME_PATHS
 from chessmind.web.controller import Controller
@@ -66,7 +68,7 @@ def move(page, uci, flipped=False):
 
 
 def test_every_tab_opens(page, app):
-    for route, marker in [("jogar", ".statusline"), ("puzzles", ".pr-side.lobby"), ("aprender", ".trackrow"), ("aberturas", ".rep-card"),
+    for route, marker in [("inicio", ".nextstep"), ("jogar", ".statusline"), ("puzzles", ".pr-side.lobby"), ("aprender", ".trackrow"),
                           ("partidas", ".learn, .split"), ("ajustes", ".setsec")]:
         page.goto(f"{app.url()}#/{route}")
         page.wait_for_selector(marker, timeout=8000)
@@ -107,15 +109,16 @@ def test_lesson_try_step(page, app):
     assert page.locator("button.primary").is_enabled()
 
 
-def test_opening_trainer_rejects_off_book_and_follows_book(page, app):
-    page.goto(app.url() + "#/aprender/abertura/caro-kann")
-    page.wait_for_selector(".moveline .mv")
-    page.click("text=Treinar esta abertura")
-    time.sleep(1.2)                                   # the book plays 1.e4 for white
-    move(page, "g8f6", True)                          # off book
-    page.wait_for_selector(".feedback.bad")
-    move(page, "c7c6", True)
-    page.wait_for_selector(".feedback.good")
+def test_opening_page_tabs_and_one_variation(page, app):
+    page.goto(app.url() + "#/aprender/aberturas")
+    page.wait_for_selector(".opgroup .rep-card")
+    assert page.locator(".opgroup h2").all_inner_texts() == ["Com as brancas", "Contra 1.e4", "Contra 1.d4"]
+    page.click(".rep-card:has-text('Ruy Lopez')")
+    page.click(".subnav a:has-text('Variações')")
+    page.wait_for_selector(".varrow")
+    assert page.locator(".varrow").count() == 4 and "Berlinense" in page.locator(".varlist").inner_text()
+    page.click(".varrow:has-text('Berlinense') >> text=Estudar")
+    page.wait_for_selector(".sheet:has-text('Variação: Berlinense')")
 
 
 def test_lesson_completes_with_a_recap_and_line_autoplays(page, app):
@@ -139,7 +142,7 @@ def test_lesson_completes_with_a_recap_and_line_autoplays(page, app):
 
 def sit(page, app, mode):
     """Open Praticar in the lobby and start a game in `mode` ('Jogar sozinho' or 'Contra o bot')."""
-    page.goto(app.url() + "#/praticar")
+    page.goto(app.url() + "#/jogar/mesa")
     page.click(f".tile:has-text('{mode}')")
     page.click("text=Começar partida")
     page.wait_for_selector("text=Opções da partida")
@@ -197,12 +200,12 @@ def test_profile_page_and_tab_order(page, app):
     page.goto(app.url() + "#/perfil")
     page.wait_for_selector(".profile .nextstep")
     assert page.locator(".profile .statrow").count() == 2
-    assert page.locator("nav.tabs a").all_inner_texts() == ["Jogar", "Praticar", "Puzzles", "Aprender", "Aberturas", "Partidas", "Perfil"]
-    assert page.locator("nav.tabs a[aria-current=page]").inner_text() == "Perfil"
+    assert page.locator("nav.tabs a").all_inner_texts() == ["Início", "Jogar", "Aprender", "Puzzles", "Partidas"]
+    assert page.locator("nav.tabs a[aria-current=page]").inner_text() == "Início"
 
 
 def test_repertoire_study_then_drill(page, app):
-    page.goto(app.url() + "#/aberturas/caro-kann")
+    page.goto(app.url() + "#/aprender/aberturas/caro-kann/praticar")
     page.wait_for_selector(".feedback:has-text('Jogue o lance indicado')")     # white played 1.e4 by itself
     move(page, "c7c6", True)
     page.wait_for_selector(".feedback:has-text('No livro')")
@@ -212,9 +215,29 @@ def test_repertoire_study_then_drill(page, app):
     assert page.locator(".rep-choice").count() == 3
     page.locator(".rep-choice").first.click()
     page.wait_for_selector(".rep-guide:has-text('dxe4')")
-    page.click(".seg button:has-text('Treinar')")                               # drill: no arrows, off-book moves are refused
+    page.click(".seg button:has-text('De memória')")                               # drill: no arrows, off-book moves are refused
     page.wait_for_selector(".feedback:has-text('Sua vez')", timeout=8000)
     move(page, "g8f6", True)
     page.wait_for_selector(".feedback.bad")
     move(page, "c7c6", True)
     page.wait_for_selector(".feedback.good")
+
+
+@pytest.mark.skipif(not HAS_ENGINE, reason="Stockfish not installed")
+def test_review_teaches_and_lets_you_try_again(page, app, tmp_path, monkeypatch):
+    fen = chess.STARTING_FEN
+    moves = [{"number": "1.", "san": "g4", "best_san": "e4", "ev_best": 0.3, "ev_played": -1.0, "loss": 12.0,
+              "label": "mistake", "fen_before": fen, "line": [], "uci": "g2g4"}]
+    summary = {"moves": 1, "accuracy": 50.0, "counts": {"mistake": 1}, "worst": moves, "user_color": "white", "outcome": None}
+    (tmp_path / "20260101-101010.json").write_text(json.dumps({"date": "20260101-101010", "summary": summary, "moves": moves}))
+    (tmp_path / "20260101-101010.pgn").write_text("1. g4 *\n")
+    monkeypatch.setattr(review, "GAMES_DIR", tmp_path)
+    page.goto(app.url() + "#/partidas/20260101-101010")
+    page.click(".moveline .mv >> nth=0")
+    page.wait_for_selector(".coach")
+    page.click("text=Tentar de novo")
+    move(page, "g2g4")                                  # the same mistake is refused
+    page.wait_for_selector(".gdetail .feedback.bad", timeout=8000)
+    time.sleep(1)
+    move(page, "e2e4")
+    page.wait_for_selector(".gdetail .feedback.good", timeout=8000)

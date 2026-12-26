@@ -6,7 +6,7 @@ import chess
 import chess.pgn
 
 from ..analysis import review, stats
-from ..study import weakness
+from ..study import coach, weakness
 from .chessapi import ApiError
 
 ID = r"(\d{8}-\d{6})"
@@ -69,6 +69,8 @@ def register(router):
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raise ApiError(404, "Partida não encontrada.")
+        for m in data.get("moves", []):
+            m["coach"] = coach.review(m)
         graded = {_key(m["fen_before"]): m for m in data.get("moves", []) if m.get("fen_before")}
         frames = _frames(review.GAMES_DIR / f"{stamp}.pgn")
         if frames:
